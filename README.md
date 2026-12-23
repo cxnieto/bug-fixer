@@ -39,7 +39,22 @@ For the model it needs a server with the OpenAI format. The default is `qwen2.5-
 
 The benchmark has 24 bugs in three small projects written for it. Half are small, such as `<` in place of `<=`. The other half are logic: a missing case, a forgotten copy, a wrong order. Each fix is judged twice, with the tests of the project and with **hidden tests** that the program never sees.
 
-@TABLE@
+| | Small bugs, correct | Logic bugs, correct | Passed the visible tests and was wrong |
+| --- | ---: | ---: | ---: |
+| Search, without a model | 11 of 12 | 0 of 12 | 1 |
+| qwen2.5-coder 1.5B | 1 of 12 | 1 of 12 | 0 |
+| **Search, then qwen2.5-coder 7B** | **11 of 12** | **4 of 12** | 2 |
+
+- **The search is hard to beat on small bugs.** It needs no model and usually takes less than 10 seconds.
+- **It can't add what is missing.** That is what the model is for: a forgotten negative case, a cache that does not count reading as using.
+- **The 1.5B model is not useful here.** It writes the same wrong answer again and again, even with the error in front of it.
+- **Two fixes of 17 fooled the visible tests.** Only the hidden ones saw them.
+
+The models ran in GitHub Actions, on CPU ([workflow](.github/workflows/bench.yml), [every answer](bench/results)). With 24 bugs, a difference of one or two means nothing.
+
+The suspicious function comes first in 20 of the 24 bugs, and always among the first four.
+
+My first measurement said that the 1.5B model fixed 0 of 24. Reading its answers, I saw that part of it was my fault: my instructions had the example `path/file.py`, the model copied "path/" and the program rejected its changes.
 
 ### On real libraries
 
