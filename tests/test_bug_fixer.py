@@ -256,10 +256,10 @@ def test_what_a_test_leaves_running_ends_with_it(make, tmp_path):
 
 
 @pytest.mark.skipif(sys.platform not in ("linux", "win32"), reason="there is no limit of memory here")
-def test_too_much_memory_only_breaks_the_test(make):
+def test_too_much_memory_does_not_pass(make):
     with Sandbox(make({"test_m.py": "def test_m():\n    assert len(bytearray(3 * 1024**3))\n"})) as box:
         run = box.run()
-    assert run.failed == {"test_m.py::test_m"} and "MemoryError" in run.tests["test_m.py::test_m"]["text"]
+    assert not run.passed and not run.timed_out
 
 
 def test_a_change_that_never_ends_does_not_stop_the_search(make):

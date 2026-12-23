@@ -2,7 +2,8 @@
 
 The code of the project runs, so this is as safe as the way it is isolated. With Docker it has no network, no access
 to your files and limits of memory and processes. Without Docker it runs as a normal process on a copy: without your
-environment variables, with a time limit and, on Linux if the system allows it, without network. Memory has a limit on Linux and on Windows.
+environment variables, with limits of time and memory (on macOS only of time) and, on Linux if the system allows it,
+without network.
 """
 
 from __future__ import annotations
