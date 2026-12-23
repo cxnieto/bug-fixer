@@ -14,18 +14,17 @@ from .search import candidates
 
 Ask = Callable[[list[dict]], str]
 SYSTEM = """You fix bugs in Python. You get a test that fails and the code that it runs. The tests are right.
-Find the cause and change as little as possible. Fix the general problem, not only the case of the test.
-Think in one or two short sentences, and then write each change like this, with the name of the file on top:
+Say in one or two short sentences what is wrong. Then write the whole function again, corrected, in a ```python block.
+Change as little as possible, and fix the general problem, not only the case of the test."""
+BLOCKS = """If the change is not inside one function, write the file and the lines like this:
 
-path/file.py
+{file}
 <<<<<<< SEARCH
-lines copied exactly from the file
+{line}
 =======
-the new lines
->>>>>>> REPLACE
-
-You can also write the whole function again, corrected, in a ```python block."""
-MORE = "There is more code than what is here. To see a function, reply only: READ path/file.py function_name"
+{line}
+>>>>>>> REPLACE"""
+MORE = "There is more code than what is here. To see a function, reply only with READ, the file and the name"
 
 
 @dataclass
@@ -226,7 +225,9 @@ class Fixer:
             parts.append("The files of the project:")
             for file in sorted(self.sources):
                 parts.append(f"{file}\n```python\n{self.sources[file]}\n```")
-        return "\n\n".join(parts)
+        top = found[0]
+        line = self.sources[top.file].splitlines()[top.lines[0][0] - 1]
+        return "\n\n".join([*parts, BLOCKS.format(file=top.file, line=line)])
 
     def _test_source(self, name: str) -> str:
         import ast

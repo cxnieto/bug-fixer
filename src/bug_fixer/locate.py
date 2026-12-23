@@ -84,6 +84,8 @@ def _headers(tree: ast.AST) -> set[int]:
     """The first line of functions, classes and imports only says a name. With default values, it can have a bug."""
     out = set()
     for node in ast.walk(tree):
+        decorators = [d.lineno for d in getattr(node, "decorator_list", [])]
+        out |= set(decorators)
         if isinstance(node, ast.ClassDef | ast.Import | ast.ImportFrom):
             out.add(node.lineno)
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):

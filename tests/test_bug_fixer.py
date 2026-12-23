@@ -147,6 +147,13 @@ def test_patches_that_are_rejected(reply, why):
         understand(reply, {"cart.py": CART, "a.py": "x = 1\n"}, ["cart.py", "a.py"])
 
 
+def test_a_wrong_folder_is_forgiven_if_there_is_no_doubt():
+    source = {"src/a.py": "x = 1\n", "src/b/c.py": "x = 1\n", "src/d/c.py": "x = 1\n"}
+    assert understand(block("x = 1", "x = 2", "path/a.py"), source, []) == {"src/a.py": "x = 2\n"}
+    with pytest.raises(Rejected, match="not one of the files"):
+        understand(block("x = 1", "x = 2", "path/c.py"), source, [])
+
+
 def test_replace_fixes_the_indentation_but_not_the_doubt():
     source = {"a.py": "def f(x):\n    if x:\n        return 1\n    return 2\n"}
     out = apply(parse(block("if x:\n    return 1", "if not x:\n    return 1", "a.py"), ["a.py"]), source)
@@ -169,7 +176,7 @@ def test_a_whole_function_is_also_an_answer():
         with pytest.raises(Rejected, match="no whole function"):
             understand(bad, source, ["a.py"])
     twice = source | {"b.py": "def f(x):\n    return 1\n"}
-    with pytest.raises(Rejected):
+    with pytest.raises(Rejected, match="2 functions called f"):
         understand("```python\ndef f(x):\n    return 5\n```", twice, ["a.py"])
 
 

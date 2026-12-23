@@ -44,7 +44,9 @@ def functions(reply: str, sources: dict[str, str]) -> dict[str, str]:
         for new in _defs(tree):
             homes = [(f, old) for f, text in sources.items() for old in _defs(ast.parse(changed.get(f, text)))]
             homes = [(f, old) for f, old in homes if old.name == new.name]
-            if len(homes) != 1:
+            if len(homes) > 1:
+                raise Rejected(f"there are {len(homes)} functions called {new.name}, so use a SEARCH/REPLACE block")
+            if not homes:
                 continue
             file, old = homes[0]
             text = changed.get(file, sources[file])
@@ -115,6 +117,8 @@ def check(name: str, before: str, after: str) -> None:
 def _file(name: str, sources: dict[str, str]) -> str:
     name = name.removeprefix("./")
     found = [s for s in sources if s == name or s.endswith(f"/{name}")]
+    if not found and ".." not in name:
+        found = [s for s in sources if PurePosixPath(s).name == PurePosixPath(name).name]
     if len(found) != 1:
         raise Rejected(f"{name or 'the file'} is not one of the files of the project")
     path = PurePosixPath(found[0])
