@@ -2,7 +2,7 @@
 
 The code of the project runs, so this is as safe as the way it is isolated. With Docker it has no network, no access
 to your files and limits of memory and processes. Without Docker it runs as a normal process on a copy: without your
-environment variables, with a time limit and, on Linux if the system allows it, without network and with less memory.
+environment variables, with a time limit and, on Linux if the system allows it, without network. Memory has a limit on Linux and on Windows.
 """
 
 from __future__ import annotations
@@ -171,14 +171,17 @@ class Sandbox:
             stderr=subprocess.STDOUT,
             **options,
         )
+        job = None
         try:
+            if os.name == "nt":
+                from .windows import Job
+
+                job = Job(int(process._handle), MEMORY)
             text = process.communicate(timeout=timeout)[0].decode("utf-8", "replace")
         except subprocess.TimeoutExpired:
-            self._kill(process)
             return Run(timed_out=True, output=f"the tests took more than {timeout:g} seconds")
-        except BaseException:
-            self._kill(process)
-            raise
+        finally:
+            self._end(process, job)
         if process.returncode and "No module named pytest" in text:
             raise SandboxError(f"{self.docker or self.python} does not have pytest")
         if process.returncode in (125, 126, 127) and self.docker:
@@ -190,14 +193,17 @@ class Sandbox:
         return Run(data["tests"], data["errors"], data["imported"], output=text[-4000:])
 
     @staticmethod
-    def _kill(process: subprocess.Popen) -> None:
+    def _end(process: subprocess.Popen, job) -> None:
+        """Ends the tests and everything that they started, also when they finish well and leave something running."""
         if os.name == "posix":
             try:
                 os.killpg(process.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
+        elif job:
+            job.close()
         else:
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
+            process.kill()
         process.communicate()
 
     def _docker(self, pytest: list[str], extra: dict[str, str]) -> list[str]:

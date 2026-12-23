@@ -243,6 +243,25 @@ def test_endless_code_is_stopped_with_its_children(make, tmp_path):
     assert not mark.exists()
 
 
+def test_what_a_test_leaves_running_ends_with_it(make, tmp_path):
+    mark = tmp_path / "alive"
+    child = f"import time; time.sleep(3); open({str(mark)!r}, 'w')"
+    code = f"import subprocess, sys\n\ndef test_x():\n    no = subprocess.DEVNULL\n    subprocess.Popen([sys.executable, '-c', {child!r}], stdout=no, stderr=no)\n"
+    with Sandbox(make({"test_x.py": code})) as box:
+        assert box.run().passed == {"test_x.py::test_x"}
+    import time
+
+    time.sleep(4)
+    assert not mark.exists()
+
+
+@pytest.mark.skipif(sys.platform not in ("linux", "win32"), reason="there is no limit of memory here")
+def test_too_much_memory_only_breaks_the_test(make):
+    with Sandbox(make({"test_m.py": "def test_m():\n    assert len(bytearray(3 * 1024**3))\n"})) as box:
+        run = box.run()
+    assert run.failed == {"test_m.py::test_m"} and "MemoryError" in run.tests["test_m.py::test_m"]["text"]
+
+
 def test_a_change_that_never_ends_does_not_stop_the_search(make):
     loop = "def count(n):\n    out = 0\n    while n > 0:\n        out += 1\n        n -= 1\n    return out + 1\n"
     root = make(

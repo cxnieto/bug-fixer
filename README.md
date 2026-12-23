@@ -43,11 +43,13 @@ The benchmark has 24 bugs in three small projects written for it. Half are small
 | --- | ---: | ---: | ---: |
 | Search, without a model | 11 of 12 | 0 of 12 | 1 |
 | qwen2.5-coder 1.5B | 1 of 12 | 1 of 12 | 0 |
+| qwen2.5-coder 7B | 6 of 12 | 5 of 12 | 1 |
 | **Search, then qwen2.5-coder 7B** | **11 of 12** | **4 of 12** | 2 |
 
 - **The search is hard to beat on small bugs.** It needs no model and usually takes less than 10 seconds.
 - **It can't add what is missing.** That is what the model is for: a forgotten negative case, a cache that does not count reading as using.
 - **The 1.5B model is not useful here.** It writes the same wrong answer again and again, even with the error in front of it.
+- **Both together are better than either.** 15 correct of 24, against 11 of each one. It is also faster than the model alone: 55 minutes for all, against 100.
 - **Two fixes of 17 fooled the visible tests.** Only the hidden ones saw them.
 
 The models ran in GitHub Actions, on CPU ([workflow](.github/workflows/bench.yml), [every answer](bench/results)). With 24 bugs, a difference of one or two means nothing.
@@ -84,7 +86,7 @@ Your project is never touched without `--apply`, and not even then if its files 
 Running the tests of a project runs its code, and here also code that a model wrote.
 
 - With `--docker IMAGE` there is no network, no access to your files, a read-only system and limits of memory and processes. The image needs pytest and the libraries of the project.
-- Without it, the code runs as a normal process on a copy. It does not get your environment variables or the `.env` file, it has a time limit and, on Linux if the system allows it, no network. **It could still read or delete your files**, so use Docker with code that you do not trust.
+- Without it, the code runs as a normal process on a copy. It does not get your environment variables or the `.env` file, it has limits of time and memory, everything it starts ends with it and, on Linux if the system allows it, it has no network. On macOS there is no limit of memory. **It could still read or delete your files**, so use Docker with code that you do not trust.
 - The model can't change the tests, leave the project or use tricks such as looking for pytest or stopping the program.
 
 ## Limits
