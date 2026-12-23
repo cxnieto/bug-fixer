@@ -1,0 +1,37 @@
+name: bench
+
+# Measures the fixer with real models. It takes hours on CPU, so it only starts by hand.
+on:
+  workflow_dispatch:
+
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { model: "qwen2.5-coder:1.5b", options: "--how model" }
+          - { model: "qwen2.5-coder:7b", options: "--how model" }
+          - { model: "qwen2.5-coder:7b", options: "--how model --no-locate" }
+          - { model: "qwen2.5-coder:7b", options: "--how both" }
+    env:
+      BUG_FIXER_LLM: ${{ matrix.model }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -e .
+      - run: curl -fsSL https://ollama.com/install.sh | sh
+      - run: |
+          ollama list > /dev/null 2>&1 || OLLAMA_CONTEXT_LENGTH=8192 nohup ollama serve > /dev/null 2>&1 &
+          timeout 60 sh -c "until ollama list 2> /dev/null; do sleep 1; done"
+      - run: ollama pull "$BUG_FIXER_LLM"
+      - run: printf 'FROM %s\nPARAMETER num_ctx 8192\n' "$BUG_FIXER_LLM" | ollama create "$BUG_FIXER_LLM" -f /dev/stdin
+      - run: python bench/run_bench.py ${{ matrix.options }} --out bench/results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ strategy.job-index }}
+          path: bench/results

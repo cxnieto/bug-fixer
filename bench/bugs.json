@@ -1,0 +1,194 @@
+[
+ {
+  "id": "rounding-down",
+  "project": "billing",
+  "file": "src/billing/money.py",
+  "kind": "small",
+  "good": "(amount * 2 + by) // (by * 2)",
+  "bad": "(amount * 2 - by) // (by * 2)"
+ },
+ {
+  "id": "split-one-too-many",
+  "project": "billing",
+  "file": "src/billing/money.py",
+  "kind": "small",
+  "good": "if i < left else base",
+  "bad": "if i <= left else base"
+ },
+ {
+  "id": "percent-scale",
+  "project": "billing",
+  "file": "src/billing/money.py",
+  "kind": "small",
+  "good": "10_000)",
+  "bad": "1_000)"
+ },
+ {
+  "id": "remove-adds",
+  "project": "billing",
+  "file": "src/billing/invoice.py",
+  "kind": "small",
+  "good": "line.quantity -= quantity",
+  "bad": "line.quantity += quantity"
+ },
+ {
+  "id": "sign-lost",
+  "project": "billing",
+  "file": "src/billing/money.py",
+  "kind": "logic",
+  "good": "    sign = -1 if (amount < 0) != (by < 0) else 1\n    amount, by = abs(amount), abs(by)\n    return sign * ((amount * 2 + by) // (by * 2))",
+  "bad": "    return (amount * 2 + by) // (by * 2)"
+ },
+ {
+  "id": "tax-before-discount",
+  "project": "billing",
+  "file": "src/billing/invoice.py",
+  "kind": "logic",
+  "good": "percent(base - percent(base, self.discount), rate)",
+  "bad": "percent(base, rate)"
+ },
+ {
+  "id": "price-ignored",
+  "project": "billing",
+  "file": "src/billing/invoice.py",
+  "kind": "logic",
+  "good": "(old.name, old.price, old.tax) == (line.name, line.price, line.tax)",
+  "bad": "old.name == line.name"
+ },
+ {
+  "id": "change-forgotten",
+  "project": "billing",
+  "file": "src/billing/invoice.py",
+  "kind": "logic",
+  "good": "        taken = min(amount, self.balance)\n        if taken > 0:\n            self.payments.append(taken)\n        return amount - taken",
+  "bad": "        self.payments.append(amount)\n        return 0"
+ },
+ {
+  "id": "touching-apart",
+  "project": "planner",
+  "file": "src/planner/intervals.py",
+  "kind": "small",
+  "good": "start <= out[-1][1]",
+  "bad": "start < out[-1][1]"
+ },
+ {
+  "id": "gap-minimum",
+  "project": "planner",
+  "file": "src/planner/intervals.py",
+  "kind": "small",
+  "good": "if a - now >= least:",
+  "bad": "if a - now > least:"
+ },
+ {
+  "id": "newest-forgotten",
+  "project": "planner",
+  "file": "src/planner/tasks.py",
+  "kind": "small",
+  "good": "popitem(last=False)",
+  "bad": "popitem(last=True)"
+ },
+ {
+  "id": "first-not-last",
+  "project": "planner",
+  "file": "src/planner/tasks.py",
+  "kind": "small",
+  "good": "name = ready[0]",
+  "bad": "name = ready[-1]"
+ },
+ {
+  "id": "inside-shrinks",
+  "project": "planner",
+  "file": "src/planner/intervals.py",
+  "kind": "logic",
+  "good": "(out[-1][0], max(out[-1][1], end))",
+  "bad": "(out[-1][0], end)"
+ },
+ {
+  "id": "start-busy",
+  "project": "planner",
+  "file": "src/planner/intervals.py",
+  "kind": "logic",
+  "good": "now = max(now, b)",
+  "bad": "now = now + b - a"
+ },
+ {
+  "id": "input-changed",
+  "project": "planner",
+  "file": "src/planner/tasks.py",
+  "kind": "logic",
+  "good": "waiting = {name: set(before) for name, before in tasks.items()}",
+  "bad": "waiting = dict(tasks)"
+ },
+ {
+  "id": "reading-is-not-using",
+  "project": "planner",
+  "file": "src/planner/tasks.py",
+  "kind": "logic",
+  "good": "        self.hits += 1\n        self._data.move_to_end(key)\n        return",
+  "bad": "        self.hits += 1\n        return"
+ },
+ {
+  "id": "wrap-off-by-one",
+  "project": "textkit",
+  "file": "src/textkit/layout.py",
+  "kind": "small",
+  "good": "len(now) + 1 + len(word) > width",
+  "bad": "len(now) + len(word) > width"
+ },
+ {
+  "id": "cut-too-early",
+  "project": "textkit",
+  "file": "src/textkit/layout.py",
+  "kind": "small",
+  "good": "out[: most + 1].rfind",
+  "bad": "out[:most].rfind"
+ },
+ {
+  "id": "number-right",
+  "project": "textkit",
+  "file": "src/textkit/layout.py",
+  "kind": "small",
+  "good": "c.rjust(w) if r else c.ljust(w)",
+  "bad": "c.ljust(w) if r else c.rjust(w)"
+ },
+ {
+  "id": "unit-twice",
+  "project": "textkit",
+  "file": "src/textkit/parsing.py",
+  "kind": "small",
+  "good": "UNITS[unit] >= last",
+  "bad": "UNITS[unit] > last"
+ },
+ {
+  "id": "long-word-joined",
+  "project": "textkit",
+  "file": "src/textkit/layout.py",
+  "kind": "logic",
+  "good": "            if now:\n                lines.append(now)\n                now = \"\"\n            lines.append(word[:width])",
+  "bad": "            lines.append(word[:width])"
+ },
+ {
+  "id": "negative-duration",
+  "project": "textkit",
+  "file": "src/textkit/parsing.py",
+  "kind": "logic",
+  "good": "    if total < 0:\n        return \"-\" + duration(-total)\n",
+  "bad": ""
+ },
+ {
+  "id": "double-braces",
+  "project": "textkit",
+  "file": "src/textkit/parsing.py",
+  "kind": "logic",
+  "good": "        if two in (\"{{\", \"}}\"):\n            out.append(two[0])\n            i += 2\n        elif template[i] == \"{\":",
+  "bad": "        if template[i] == \"{\":"
+ },
+ {
+  "id": "quote-inside",
+  "project": "textkit",
+  "file": "src/textkit/parsing.py",
+  "kind": "logic",
+  "good": "        if quoted and line[i : i + 2] == '\"\"':\n            now += '\"'\n            i += 1\n        elif c == '\"':",
+  "bad": "        if c == '\"':"
+ }
+]

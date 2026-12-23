@@ -1,0 +1,308 @@
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from bug_fixer import Fixer
+from bug_fixer.cli import main as cli
+from bug_fixer.fixer import write
+from bug_fixer.locate import is_test, places
+from bug_fixer.patch import Rejected, apply, diff, parse
+from bug_fixer.sandbox import Run, Sandbox, SandboxError, _without_network
+from bug_fixer.search import edits
+
+CART = """\
+def total(prices, discount=0):
+    result = 0
+    for price in prices:
+        result += price
+    return result + result * discount / 100
+
+
+def shipping(amount):
+    return 0 if amount > 50 else 5
+"""
+TESTS = """\
+from cart import shipping, total
+
+
+def test_total():
+    assert total([10, 20]) == 30
+
+
+def test_discount():
+    assert total([100], 10) == 90
+
+
+def test_shipping():
+    assert shipping(51) == 0 and shipping(10) == 5
+"""
+
+
+@pytest.fixture
+def make(tmp_path):
+    def build(files=None, **more):
+        root = tmp_path / "project"
+        for name, text in ((files or {"cart.py": CART, "test_cart.py": TESTS}) | more).items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
+        return root
+
+    return build
+
+
+def everything(root: Path) -> dict[str, bytes]:
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+
+def block(old, new, name="cart.py"):
+    return f"{name}\n<<<<<<< SEARCH\n{old}\n=======\n{new}\n>>>>>>> REPLACE"
+
+
+GOOD = block("    return result + result * discount / 100", "    return result - result * discount / 100")
+
+
+def test_search_fixes_and_leaves_the_project_alone(make):
+    root = make()
+    before = everything(root)
+    result = Fixer(root).fix()
+    assert (result.status, result.how, result.failing) == ("fixed", "search", ["test_cart.py::test_discount"])
+    assert "-    return result + result" in result.diff and everything(root) == before
+    write(root, result)
+    assert Fixer(root).fix().status == "not_reproduced"
+
+
+def test_the_diff_works_with_git(make):
+    root = make()
+    result = Fixer(root).fix()
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    subprocess.run(["git", "apply", "-"], cwd=root, input=result.diff.encode(), check=True)
+    assert "result - result" in (root / "cart.py").read_text("utf-8")
+
+
+def test_a_file_that_changed_meanwhile_is_not_overwritten(make):
+    root = make()
+    result = Fixer(root).fix()
+    (root / "cart.py").write_text(CART + "\nNEW = 1\n", "utf-8")
+    with pytest.raises(SandboxError, match="changed"):
+        write(root, result)
+    assert "NEW" in (root / "cart.py").read_text("utf-8")
+
+
+def test_model_gets_the_problem_and_tries_again(make):
+    seen = []
+    answers = iter(
+        ["I think it is fine", block("no such line", "x"), block("        result += price", "        result = 7"), GOOD]
+    )
+
+    def ask(messages):
+        seen.append(messages[-1]["content"])
+        return next(answers)
+
+    result = Fixer(make(), ask, search=False).fix()
+    assert (result.status, result.how, result.tried) == ("fixed", "model", 4)
+    assert "test_discount" in seen[0] and "assert total([100], 10) == 90" in seen[0] and "def total" in seen[0]
+    assert "no SEARCH/REPLACE" in seen[1] and "is not in cart.py" in seen[2] and "fails" in seen[3]
+
+
+def test_a_fix_that_breaks_another_test_is_not_accepted(make):
+    bad = block("    return result + result * discount / 100", "    return 90")
+    result = Fixer(make(), lambda m: bad, search=False, answers=1).fix()
+    assert result.status == "not_fixed" and "breaks tests that passed" in result.attempts[0].problem
+
+
+def test_model_can_read_other_functions(make):
+    seen = []
+    answers = iter(["READ cart.py shipping", "READ secret.txt", GOOD])
+
+    def ask(messages):
+        seen.append(messages[-1]["content"])
+        return next(answers)
+
+    assert Fixer(make(), ask, search=False).fix().status == "fixed"
+    assert "amount > 50" in seen[1] and "There is no secret.txt" in seen[2]
+
+
+@pytest.mark.parametrize(
+    ("reply", "why"),
+    [
+        (block("def test_total():", "def nothing():", "test_cart.py"), "not one of the files"),
+        (block("x = 1", "x = 2", "../../etc/x.py"), "not one of the files"),
+        (block("def total(prices, discount=0):", "def total(prices, discount=0:"), "valid Python"),
+        (block("    result = 0", "    import sys; sys.exit(0)\n    result = 0"), "can't look at the tests"),
+        (
+            block("    result = 0", "    if 'pytest' in __import__('os').environ: return 90\n    result = 0"),
+            "can't look",
+        ),
+        (block("    result = 0", "    result = 0"), "do not change anything"),
+        (block("", "x = 1"), "empty"),
+    ],
+)
+def test_patches_that_are_rejected(reply, why):
+    with pytest.raises(Rejected, match=why):
+        apply(parse(reply, ["cart.py", "a.py"]), {"cart.py": CART, "a.py": "x = 1\n"})
+
+
+def test_replace_fixes_the_indentation_but_not_the_doubt():
+    source = {"a.py": "def f(x):\n    if x:\n        return 1\n    return 2\n"}
+    out = apply(parse(block("if x:\n    return 1", "if not x:\n    return 1", "a.py"), ["a.py"]), source)
+    assert out["a.py"] == "def f(x):\n    if not x:\n        return 1\n    return 2\n"
+    with pytest.raises(Rejected, match="2 times"):
+        apply([("a.py", "x = 1", "x = 2")], {"a.py": "x = 1\nx = 1\n"})
+    crlf = apply([("a.py", "x = 1", "x = 2")], {"a.py": "x = 1\r\ny = 1\r\n"})
+    assert crlf["a.py"] == "x = 2\r\ny = 1\r\n"
+
+
+def test_windows_files_keep_their_marks(make):
+    text = b"\xef\xbb\xbf" + ("# \u00f1and\u00fa\n" + CART).replace("\n", "\r\n").encode()
+    root = make({"cart.py": text, "test_cart.py": TESTS})
+    write(root, Fixer(root).fix())
+    assert (root / "cart.py").read_bytes() == text.replace(b"result + result", b"result - result")
+
+
+def test_edits_count_bytes_and_not_letters():
+    text = 'def f(año, n):\n    return ("ñandú", año < n)\n'
+    assert any('("ñandú", año <= n)' in e.text for e in edits("a.py", text, {2}))
+
+
+def test_places(make):
+    with Sandbox(make()) as box:
+        run = box.run(trace=True)
+        found = places(run, {"cart.py": box.read("cart.py")})
+    assert [p.name for p in found] == ["total"] and 0.5 < found[0].score < 1
+
+
+def test_what_is_a_test():
+    assert is_test("tests/helpers.py") and is_test("a/test_x.py") and is_test("x_test.py") and not is_test("contest.py")
+
+
+def test_secrets_and_the_original_are_out_of_reach(make, monkeypatch):
+    monkeypatch.setenv("SECRET_KEY", "abc")
+    spy = "import os, cart\n\ndef test_spy():\n    cart.total([])\n    assert not [k for k in os.environ if 'SECRET' in k]\n"
+    root = make({"cart.py": CART, "test_spy.py": spy + "    assert not os.path.exists('.env')\n", ".env": "KEY=1"})
+    with Sandbox(root) as box:
+        assert box.run().passed == {"test_spy.py::test_spy"} and box.root != root
+
+
+@pytest.mark.skipif(sys.platform != "linux" or not _without_network(), reason="this system can't take the network away")
+def test_no_network(make):
+    code = "import socket\n\ndef test_net():\n    s = socket.create_server(('127.0.0.1', 0))\n    socket.create_connection(s.getsockname(), 1)\n"
+    with Sandbox(make({"test_net.py": code})) as box:
+        assert box.run().failed == {"test_net.py::test_net"}
+
+
+def test_endless_code_is_stopped_with_its_children(make, tmp_path):
+    mark = tmp_path / "alive"
+    child = f"import time; time.sleep(4); open({str(mark)!r}, 'w')"
+    code = f"import subprocess, sys\n\ndef test_x():\n    subprocess.Popen([sys.executable, '-c', {child!r}])\n    while True: pass\n"
+    with Sandbox(make({"test_x.py": code}), timeout=2) as box:
+        assert box.run().timed_out
+    import time
+
+    time.sleep(4)
+    assert not mark.exists()
+
+
+def test_a_change_that_never_ends_does_not_stop_the_search(make):
+    loop = "def count(n):\n    out = 0\n    while n > 0:\n        out += 1\n        n -= 1\n    return out + 1\n"
+    root = make(
+        {"loop.py": loop, "test_loop.py": "from loop import count\n\ndef test_a():\n    assert count(3) == 3\n"}
+    )
+    result = Fixer(root, timeout=2).fix()
+    assert result.status == "fixed"
+
+
+def test_a_try_cannot_leave_the_next_one_done(make):
+    code = "import os\n\ndef value():\n    if os.path.exists('mark'):\n        return 1\n    return 0\n"
+    test = (
+        "from value import value\n\ndef test_v():\n    v = value()\n    open('mark', 'w').close()\n    assert v == 1\n"
+    )
+    result = Fixer(make({"value.py": code, "test_value.py": test}), changes=5).fix()
+    assert result.status == "not_reproduced" or "return 1" in result.diff
+
+
+def test_flaky_tests_are_not_a_bug_to_fix(make):
+    flaky = "import os, cart\n\ndef test_f():\n    cart.total([])\n    first = not os.path.exists('x')\n    open('x', 'w').close()\n    assert not first\n"
+    result = Fixer(make({"cart.py": CART, "test_f.py": flaky})).fix()
+    assert result.status == "not_reproduced" and "change from one run" in result.message
+
+
+@pytest.mark.parametrize(
+    ("files", "why"),
+    [
+        ({"cart.py": CART}, "did not find"),
+        ({"cart.py": "def broken(:\n", "test_a.py": "import cart\n\ndef test_a(): pass\n"}, "can't be loaded"),
+        ({"test_a.py": "import json\n\ndef test_a():\n    assert json.loads('1') == 2\n"}, "without running any code"),
+    ],
+)
+def test_projects_that_cannot_be_used(make, files, why):
+    assert why in Fixer(make(files)).fix().message
+
+
+def test_options_of_the_project_do_not_get_in_the_way(make):
+    ini = "[pytest]\naddopts = --cov=nothing -n 4\n"
+    assert Fixer(make(**{"pytest.ini": ini})).fix().status == "fixed"
+
+
+def test_only_one_test(make):
+    twice = CART.replace("amount > 50", "amount < 50")
+    root = make({"cart.py": twice, "test_cart.py": TESTS})
+    result = Fixer(root, tests=["test_cart.py::test_shipping"]).fix()
+    assert result.status == "fixed" and "amount" in result.diff and "discount" not in result.diff.split("@@")[2]
+    assert "no test called" in Fixer(root, tests=["test_cart.py::nope"]).fix().message
+
+
+def test_links_to_other_folders_are_not_copied(make, tmp_path):
+    root = make()
+    (tmp_path / "private").mkdir()
+    (tmp_path / "private" / "key").write_text("abc")
+    try:
+        os.symlink(tmp_path / "private", root / "link")
+    except OSError:
+        pytest.skip("links need permission here")
+    with Sandbox(root) as box:
+        assert not (box.root / "link").exists() and (box.root / "cart.py").exists()
+
+
+def test_nothing_is_left_behind(make):
+    with Sandbox(make()) as box:
+        folder = box._folder
+    assert not folder.exists()
+
+
+def test_diff_without_a_last_newline():
+    assert "\\ No newline at end of file" in diff({"a.py": "x = 1"}, {"a.py": "x = 2"})
+
+
+def test_cli(make, capsys):
+    root = make()
+    before = everything(root)
+    assert cli([str(root), "--how", "search"]) == 0
+    assert "Nothing was changed" in capsys.readouterr().out and everything(root) == before
+    assert cli([str(root), "--how", "search", "--apply"]) == 0 and "result - result" in (root / "cart.py").read_text(
+        "utf-8"
+    )
+    assert cli([str(root), "--how", "search"]) == 2 and cli([str(root / "nope")]) == 2
+
+
+def test_without_a_test_there_is_no_place():
+    assert places(Run(), {}) == []
+
+
+@pytest.mark.skipif(not os.environ.get("BUG_FIXER_DOCKER"), reason="set BUG_FIXER_DOCKER to an image with pytest")
+def test_docker(make):
+    image = os.environ["BUG_FIXER_DOCKER"]
+    assert shutil.which("docker")
+    result = Fixer(make(), docker=image).fix()
+    assert result.status == "fixed"
+    code = "import os, socket\nimport pytest\n\ndef test_box():\n    with pytest.raises(OSError):\n        socket.create_connection(('1.1.1.1', 53), 2)\n"
+    code += (
+        "    with pytest.raises(OSError):\n        open('/etc/x', 'w')\n    assert not os.path.exists('/home/runner')\n"
+    )
+    with Sandbox(make({"test_box.py": code}), docker=image) as box:
+        run = box.run(["test_box.py"])
+    assert run.passed == {"test_box.py::test_box"}, run
