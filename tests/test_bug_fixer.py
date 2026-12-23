@@ -10,7 +10,7 @@ from bug_fixer import Fixer
 from bug_fixer.cli import main as cli
 from bug_fixer.fixer import write
 from bug_fixer.locate import is_test, places
-from bug_fixer.patch import Rejected, apply, diff, parse
+from bug_fixer.patch import Rejected, apply, diff, parse, understand
 from bug_fixer.sandbox import Run, Sandbox, SandboxError, _without_network
 from bug_fixer.search import edits
 
@@ -123,7 +123,7 @@ def test_model_can_read_other_functions(make):
         seen.append(messages[-1]["content"])
         return next(answers)
 
-    assert Fixer(make(), ask, search=False).fix().status == "fixed"
+    assert Fixer(make(), ask, search=False, answers=1).fix().status == "fixed"
     assert "amount > 50" in seen[1] and "There is no secret.txt" in seen[2]
 
 
@@ -138,13 +138,13 @@ def test_model_can_read_other_functions(make):
             block("    result = 0", "    if 'pytest' in __import__('os').environ: return 90\n    result = 0"),
             "can't look",
         ),
-        (block("    result = 0", "    result = 0"), "do not change anything"),
+        (block("    result = 0", "    result = 0"), "does not change anything"),
         (block("", "x = 1"), "empty"),
     ],
 )
 def test_patches_that_are_rejected(reply, why):
     with pytest.raises(Rejected, match=why):
-        apply(parse(reply, ["cart.py", "a.py"]), {"cart.py": CART, "a.py": "x = 1\n"})
+        understand(reply, {"cart.py": CART, "a.py": "x = 1\n"}, ["cart.py", "a.py"])
 
 
 def test_replace_fixes_the_indentation_but_not_the_doubt():
@@ -155,6 +155,22 @@ def test_replace_fixes_the_indentation_but_not_the_doubt():
         apply([("a.py", "x = 1", "x = 2")], {"a.py": "x = 1\nx = 1\n"})
     crlf = apply([("a.py", "x = 1", "x = 2")], {"a.py": "x = 1\r\ny = 1\r\n"})
     assert crlf["a.py"] == "x = 2\r\ny = 1\r\n"
+
+
+def test_a_whole_function_is_also_an_answer():
+    source = {
+        "a.py": 'class A:\n    @staticmethod\n    def f(x):\n        """Doc."""\n        return x + 1\n\n    def g(self):\n        return 2\n'
+    }
+    out = understand("It adds too much:\n```python\ndef f(x):\n    y = x\n    return y\n```", source, ["a.py"])
+    assert out["a.py"] == source["a.py"].replace("return x + 1", "y = x\n        return y")
+    whole = understand("```python\nclass A:\n    def g(self):\n        return 3\n```", source, ["a.py"])
+    assert whole["a.py"] == source["a.py"].replace("return 2", "return 3")
+    for bad in ("```python\ndef other():\n    pass\n```", "```python\ndef f(:\n```", "def f(x): return x"):
+        with pytest.raises(Rejected, match="no whole function"):
+            understand(bad, source, ["a.py"])
+    twice = source | {"b.py": "def f(x):\n    return 1\n"}
+    with pytest.raises(Rejected):
+        understand("```python\ndef f(x):\n    return 5\n```", twice, ["a.py"])
 
 
 def test_windows_files_keep_their_marks(make):
@@ -169,11 +185,24 @@ def test_edits_count_bytes_and_not_letters():
     assert any('("ñandú", año <= n)' in e.text for e in edits("a.py", text, {2}))
 
 
+def test_edits_can_add_a_not():
+    assert any("a and not (b)" in e.text for e in edits("a.py", "def f(a, b):\n    return a and b\n", {2}))
+
+
 def test_places(make):
     with Sandbox(make()) as box:
         run = box.run(trace=True)
         found = places(run, {"cart.py": box.read("cart.py")})
     assert [p.name for p in found] == ["total"] and 0.5 < found[0].score < 1
+
+
+def test_code_that_runs_on_import_is_also_searched(make):
+    code = "RULES = {}\n\n\ndef rule(name, value):\n    RULES[name] = value + 1\n\n\nrule('a', 1)\nrule('b', 2)\n\n\ndef get(name):\n    return RULES[name]\n"
+    test = (
+        "from rules import get\n\ndef test_a():\n    assert get('a') == 1\n\ndef test_b():\n    assert get('b') == 2\n"
+    )
+    result = Fixer(make({"rules.py": code, "test_rules.py": test})).fix()
+    assert result.status == "fixed" and "value + 1" in result.diff
 
 
 def test_what_is_a_test():

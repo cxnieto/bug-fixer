@@ -19,8 +19,8 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from bug_fixer.fixer import Fixer, write
-from bug_fixer.llm import LLM
+from bug_fixer.fixer import Fixer, Result, write
+from bug_fixer.llm import LLM, LLMError
 
 ROOT = Path(__file__).parent
 KINDS = ("small", "logic")
@@ -75,14 +75,17 @@ def main() -> int:
         folder = Path(temporary)
         if ns.check:
             return check(bugs, folder)
-        llm = None if ns.how == "search" else LLM()
+        llm = None if ns.how == "search" else LLM(timeout=1200)
         name = "search" if llm is None else f"{llm.model}{' after search' if ns.how == 'both' else ''}"
         name += " without locating" if ns.no_locate else ""
         rows, start = [], time.perf_counter()
         for bug in bugs:
             project = prepare(bug, folder)
             fixer = Fixer(project, llm, ns.how != "model", changes=ns.changes, timeout=20, locate=not ns.no_locate)
-            result = fixer.fix()
+            try:
+                result = fixer.fix()
+            except LLMError as e:
+                result = Result("not_fixed", f"the model did not answer: {e}")
             correct = False
             if result.status == "fixed":
                 write(project, result)
@@ -90,7 +93,7 @@ def main() -> int:
             files = [p.file for p in result.places[:3]]
             row = {"id": bug["id"], "kind": bug["kind"], "plausible": result.status == "fixed", "correct": correct}
             row |= {"how": result.how, "tried": result.tried, "seconds": round(result.seconds, 1), "diff": result.diff}
-            row |= {"message": result.message, "problems": [a.problem[:300] for a in result.attempts if a.problem]}
+            row |= {"message": result.message, "answers": [[a.change[:1500], a.problem[:300]] for a in result.attempts]}
             row["file_in_top_3"] = bug["file"] in files
             rows.append(row)
             mark = "correct" if correct else "plausible" if row["plausible"] else "-"
@@ -102,6 +105,8 @@ def main() -> int:
         report = {"name": name, "bugs": len(rows), "seconds": round(time.perf_counter() - start)}
         report |= {f"{k}_{what}": f"{count[k, what]}/{total[k]}" for k in KINDS for what in ("plausible", "correct")}
         print("RESULT", json.dumps(report))
+        if llm:
+            print("ROWS", json.dumps(rows, ensure_ascii=False))
         if ns.out:
             Path(ns.out).mkdir(parents=True, exist_ok=True)
             path = Path(ns.out) / f"{name.replace(':', '-').replace(' ', '-')}.json"

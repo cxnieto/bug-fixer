@@ -9,6 +9,8 @@ from pathlib import PurePosixPath
 
 from .sandbox import Run
 
+IMPORTED = 0.5
+
 
 @dataclass(frozen=True)
 class Place:
@@ -29,6 +31,7 @@ def is_test(name: str) -> bool:
 
 
 def suspicion(run: Run) -> dict[tuple[str, int], float]:
+    """What runs when a file is imported belongs to all the tests that use the file, so it is less suspicious."""
     failed, passed = run.failed, run.passed
     counts: dict[tuple[str, int], list[int]] = {}
     for name in failed | passed:
@@ -40,6 +43,10 @@ def suspicion(run: Run) -> dict[tuple[str, int], float]:
     for where, (bad, good) in counts.items():
         if bad:
             out[where] = bad / math.sqrt(len(failed) * (bad + good))
+    for file in {f for f, _ in out}:
+        top = max(score for (f, _), score in out.items() if f == file)
+        for line in run.imported.get(file, []):
+            out.setdefault((file, line), top * IMPORTED)
     return out
 
 
@@ -53,20 +60,40 @@ def places(run: Run, sources: dict[str, str]) -> list[Place]:
         except (SyntaxError, KeyError):
             continue
         functions = _functions(tree)
+        silent = _headers(tree)
         inside: dict[tuple[str, int, int], list[tuple[int, float]]] = {}
         for (f, line), score in scores.items():
-            if f == file:
+            if f == file and line not in silent:
                 around = [x for x in functions if x[1] <= line <= x[2]]
                 if around:
                     inside.setdefault(min(around, key=lambda x: x[2] - x[1]), []).append((line, score))
         for (name, start, end), lines in inside.items():
             lines.sort(key=lambda x: (-x[1], x[0]))
             out.append(Place(file, name, start, end, lines[0][1], tuple(lines)))
-        top = max(s for (f, _), s in scores.items() if f == file)
-        if outside := _outside(tree):
-            lines = tuple((n, top * 0.5) for n in outside)
-            out.append(Place(file, "", outside[0], outside[-1], top * 0.5, lines))
+        outside = sorted(
+            (n, s) for (f, n), s in scores.items() if f == file and n not in silent and not _inside(n, functions)
+        )
+        if outside:
+            outside.sort(key=lambda x: (-x[1], x[0]))
+            numbers = [n for n, _ in outside]
+            out.append(Place(file, "", min(numbers), max(numbers), outside[0][1], tuple(outside)))
     return sorted(out, key=lambda p: (-p.score, p.end - p.start, p.file, p.start))
+
+
+def _headers(tree: ast.AST) -> set[int]:
+    """The first line of functions, classes and imports only says a name. With default values, it can have a bug."""
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef | ast.Import | ast.ImportFrom):
+            out.add(node.lineno)
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            if not node.args.defaults and not any(node.args.kw_defaults):
+                out |= set(range(node.lineno, node.body[0].lineno))
+    return out
+
+
+def _inside(line: int, functions: list[tuple[str, int, int]]) -> bool:
+    return any(start <= line <= end for _, start, end in functions)
 
 
 def _functions(tree: ast.AST) -> list[tuple[str, int, int]]:
@@ -84,13 +111,4 @@ def _functions(tree: ast.AST) -> list[tuple[str, int, int]]:
                 walk(child, prefix)
 
     walk(tree, "")
-    return out
-
-
-def _outside(tree: ast.Module) -> list[int]:
-    """Lines of constants and defaults. They run when the file is imported, so no test is seen running them."""
-    out: list[int] = []
-    for node in tree.body:
-        body = node.body if isinstance(node, ast.ClassDef) else [node]
-        out += [n.lineno for n in body if isinstance(n, ast.Assign | ast.AnnAssign | ast.AugAssign) and n.value]
     return out

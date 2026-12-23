@@ -118,6 +118,8 @@ def _changes(node: ast.AST, source: _Source, names: dict[int, list[str]]) -> Ite
             for new in BINARY.get(type(op), []):
                 yield start, end, f" {new}= "
         case ast.BoolOp(op=op, values=[first, second]):
+            for value in (first, second):
+                yield *source.span(value), f"not ({source.get(value)})"
             start, end = source.span(first)[1], source.span(second)[0]
             old, new = ("and", "or") if isinstance(op, ast.And) else ("or", "and")
             yield start, end, source.data[start:end].decode().replace(old, new)

@@ -12,7 +12,7 @@ ROOT = os.path.realpath(os.environ["BUG_FIXER_ROOT"]) + os.sep
 OUT = os.environ["BUG_FIXER_OUT"]
 TRACE = os.environ.get("BUG_FIXER_TRACE") == "1"
 MAX_TEXT = 6000
-report = {"tests": {}, "errors": []}
+report = {"tests": {}, "errors": [], "imported": {}}
 names = {}
 lines = {}
 
@@ -36,6 +36,16 @@ def on_call(frame, event, arg):
         return on_line
 
     return on_line
+
+
+@pytest.hookimpl(hookwrapper=True, tryfirst=True)
+def pytest_collection(session):
+    """The files of the project are imported here, so this is when their constants are made."""
+    if TRACE:
+        sys.settrace(on_call)
+    yield
+    sys.settrace(None)
+    report["imported"] = {k: sorted(v) for k, v in lines.items()}
 
 
 @pytest.hookimpl(hookwrapper=True, tryfirst=True)

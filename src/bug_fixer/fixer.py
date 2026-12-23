@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .locate import Place, is_test, places
-from .patch import Rejected, apply, diff, parse
+from .patch import Rejected, diff, understand
 from .sandbox import Run, Sandbox, SandboxError, read_code, write_code
 from .search import candidates
 
@@ -24,7 +24,8 @@ lines copied exactly from the file
 the new lines
 >>>>>>> REPLACE
 
-If you need to see another function, reply only: READ path/file.py function_name"""
+You can also write the whole function again, corrected, in a ```python block."""
+MORE = "There is more code than what is here. To see a function, reply only: READ path/file.py function_name"
 
 
 @dataclass
@@ -95,7 +96,7 @@ class Fixer:
         self.goal, self.must_pass = goal, (first.passed & second.passed) - flaky
         self.box = box
         self.sources = self._sources(box)
-        wanted = Run({n: t for n, t in first.tests.items() if n in goal or n in first.passed})
+        wanted = Run({n: t for n, t in first.tests.items() if n in goal or n in first.passed}, imported=first.imported)
         found = places(wanted, self.sources)
         result = Result("not_fixed", "", failing=sorted(goal), places=found)
         if not found:
@@ -174,7 +175,8 @@ class Fixer:
     def _by_model(self, result: Result, found: list[Place], first: Run) -> dict[str, str] | None:
         messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": self._context(found, first)}]
         reads = 0
-        for n in range(self.answers):
+        n = 0
+        while n < self.answers:
             self.log(f"Asking the model, answer {n + 1} of {self.answers}")
             reply = self.ask(messages)
             messages.append({"role": "assistant", "content": reply})
@@ -182,11 +184,12 @@ class Fixer:
                 reads += 1
                 messages.append({"role": "user", "content": self._read(reply.strip().splitlines()[0][5:])})
                 continue
+            n += 1
             attempt = Attempt("model", reply)
             result.attempts.append(attempt)
             result.tried += 1
             try:
-                files = apply(parse(reply, sorted({p.file for p in found})), self.sources)
+                files = understand(reply, self.sources, sorted({p.file for p in found}))
                 good, attempt.problem = self._try(files)
                 if good:
                     return files
@@ -212,12 +215,12 @@ class Fixer:
             parts.append("The code that it runs, from most to least suspicious:")
             for p in found:
                 lines = self.sources[p.file].splitlines()
-                piece = (
-                    "\n".join(lines[n - 1] for n, _ in p.lines) if not p.name else "\n".join(lines[p.start - 1 : p.end])
-                )
+                numbers = range(p.start, p.end + 1) if p.name else sorted(n for n, _ in p.lines)
+                piece = "\n".join(lines[n - 1] for n in numbers)
                 parts.append(f"{p.file}\n```python\n{piece}\n```")
                 budget -= len(piece)
                 if budget < 0:
+                    parts.append(MORE)
                     break
         else:
             parts.append("The files of the project:")

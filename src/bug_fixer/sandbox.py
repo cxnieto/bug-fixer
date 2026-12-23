@@ -54,6 +54,7 @@ def python_of(project: Path) -> str:
 class Run:
     tests: dict[str, dict] = field(default_factory=dict)
     errors: list[dict] = field(default_factory=list)
+    imported: dict[str, list[int]] = field(default_factory=dict)
     timed_out: bool = False
     output: str = ""
 
@@ -186,7 +187,7 @@ class Sandbox:
             data = json.loads(out.read_text("utf-8"))
         except (OSError, ValueError):
             return Run(output=text[-4000:])
-        return Run(data["tests"], data["errors"], output=text[-4000:])
+        return Run(data["tests"], data["errors"], data["imported"], output=text[-4000:])
 
     @staticmethod
     def _kill(process: subprocess.Popen) -> None:

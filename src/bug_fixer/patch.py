@@ -5,11 +5,13 @@ from __future__ import annotations
 import ast
 import difflib
 import re
+import textwrap
 from pathlib import PurePosixPath
 
 from .locate import is_test
 
 BLOCK = re.compile(r"<{5,}\s*SEARCH[^\n]*\n(.*?)\n?={5,}[^\n]*\n(.*?)\n?>{5,}\s*REPLACE", re.DOTALL)
+FENCE = re.compile(r"```(?:python|py)?[ \t]*\n(.*?)```", re.DOTALL)
 NAME = re.compile(r"[\w./\\-]+\.py")
 CHEATS = re.compile(
     r"pytest|unittest|_getframe|inspect\.stack|sys\.modules|BUG_FIXER|sys\.argv|settrace|os\._exit|sys\.exit"
@@ -27,9 +29,59 @@ def parse(reply: str, files: list[str]) -> list[tuple[str, str, str]]:
         last = named[-1].replace("\\", "/") if named else last
         position = m.end()
         out.append((last, m[1], m[2]))
-    if not out:
-        raise Rejected("there was no SEARCH/REPLACE block in the answer")
     return out
+
+
+def functions(reply: str, sources: dict[str, str]) -> dict[str, str]:
+    """Small models often write the whole function again. If only one function has that name, it is as good."""
+    changed: dict[str, str] = {}
+    for code in FENCE.findall(reply):
+        try:
+            tree = ast.parse(textwrap.dedent(code))
+        except (SyntaxError, ValueError):
+            continue
+        lines = textwrap.dedent(code).split("\n")
+        for new in _defs(tree):
+            homes = [(f, old) for f, text in sources.items() for old in _defs(ast.parse(changed.get(f, text)))]
+            homes = [(f, old) for f, old in homes if old.name == new.name]
+            if len(homes) != 1:
+                continue
+            file, old = homes[0]
+            text = changed.get(file, sources[file])
+            newline = "\r\n" if "\r\n" in text else "\n"
+            now = text.replace("\r\n", "\n").split("\n")
+            piece = textwrap.dedent("\n".join(lines[new.lineno - 1 : new.end_lineno]))
+            if ast.get_docstring(old) and not ast.get_docstring(new) and len(old.body) > 1:
+                first, body = old.body[0], new.body[0]
+                doc = textwrap.dedent("\n".join(now[first.lineno - 1 : first.end_lineno]))
+                head = piece.split("\n")
+                at = body.lineno - new.lineno
+                doc = textwrap.indent(doc, " " * (body.col_offset - new.col_offset))
+                piece = "\n".join([*head[:at], *doc.split("\n"), *head[at:]]) if at else piece
+            piece = textwrap.indent(piece, " " * old.col_offset)
+            changed[file] = newline.join([*now[: old.lineno - 1], *piece.split("\n"), *now[old.end_lineno :]])
+    return changed
+
+
+def _defs(tree: ast.AST) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    """Functions and methods, but not the ones inside another function."""
+    out = []
+    for node in ast.iter_child_nodes(tree):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            out.append(node)
+        elif isinstance(node, ast.ClassDef):
+            out += _defs(node)
+    return out
+
+
+def understand(reply: str, sources: dict[str, str], files: list[str]) -> dict[str, str]:
+    """The files that change with this answer, whichever of the two ways it uses."""
+    if blocks := parse(reply, files):
+        return apply(blocks, sources)
+    changed = functions(reply, sources)
+    if not changed:
+        raise Rejected("there was no SEARCH/REPLACE block and no whole function of the project in the answer")
+    return _checked(changed, sources)
 
 
 def apply(blocks: list[tuple[str, str, str]], sources: dict[str, str]) -> dict[str, str]:
@@ -39,11 +91,15 @@ def apply(blocks: list[tuple[str, str, str]], sources: dict[str, str]) -> dict[s
         name = _file(name, sources)
         text = changed.get(name, sources[name])
         changed[name] = _replace(name, text, old, new)
+    return _checked(changed, sources)
+
+
+def _checked(changed: dict[str, str], sources: dict[str, str]) -> dict[str, str]:
     for name, text in changed.items():
         check(name, sources[name], text)
     changed = {n: t for n, t in changed.items() if t != sources[n]}
     if not changed:
-        raise Rejected("the blocks do not change anything")
+        raise Rejected("the answer does not change anything")
     return changed
 
 

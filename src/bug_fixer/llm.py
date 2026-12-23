@@ -19,7 +19,8 @@ class LLM:
         self.timeout = timeout
 
     def __call__(self, messages: list[dict]) -> str:
-        body = {"model": self.model, "messages": messages, "temperature": 0, "max_tokens": 1200}
+        body = {"model": self.model, "messages": messages, "max_tokens": 1200, "seed": len(messages)}
+        body["temperature"] = 0 if len(messages) < 3 else 0.5
         headers = {"Content-Type": "application/json"}
         if key := os.environ.get("BUG_FIXER_LLM_KEY"):
             headers["Authorization"] = f"Bearer {key}"
