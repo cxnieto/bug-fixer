@@ -18,7 +18,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from ..sandbox import Run, SandboxError
+from ..sandbox import Run, SandboxError, new_folder
 
 MAX_REPORT = 200_000_000
 UNITTEST = re.compile(r"^(.+?) \.\.\. (ok|FAIL|ERROR|skipped|expected failure)", re.MULTILINE)
@@ -98,8 +98,8 @@ class Box:
     def _run(self, changes: dict[str, str], command: list[str], trace: bool, timeout: float):
         """The exit code (None if it never ended), what it printed and the report."""
         limit = (timeout or self.timeout) * (3 if trace else 1)
-        with tempfile.TemporaryDirectory(prefix="bug-fixer-", ignore_cleanup_errors=True) as temporary:
-            folder = Path(temporary).resolve()
+        folder = new_folder()
+        try:
             box, out = folder / "box", folder / "out"
             (box / "changes").mkdir(parents=True)
             out.mkdir()
@@ -121,6 +121,8 @@ class Box:
                     data = json.loads(report.read_text("utf-8"))
                 except ValueError:
                     pass
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
         return code, text, data
 
     def _container(self, name: str, box: Path, out: Path, command: list[str], trace: bool, limit: float):

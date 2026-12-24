@@ -32,6 +32,21 @@ class SandboxError(Exception):
     pass
 
 
+def new_folder() -> Path:
+    """A temporary folder that Docker Desktop can also open.
+
+    On Windows, new versions of Python leave these folders only for their owner. From a terminal of administrator the
+    owner is not the user, and Docker Desktop, that runs as the user, gets "Access is denied".
+    """
+    folder = Path(tempfile.mkdtemp(prefix="bug-fixer-")).resolve()
+    if os.name == "nt":
+        user = f"{os.environ['USERDOMAIN']}\\{os.environ['USERNAME']}"
+        done = subprocess.run(["icacls", str(folder), "/grant", f"{user}:(OI)(CI)F"], capture_output=True, text=True)
+        if done.returncode:
+            raise SandboxError(f"the temporary folder could not be shared with {user}: {done.stdout or done.stderr}")
+    return folder
+
+
 def read_code(path: Path) -> str:
     return path.read_bytes().removeprefix(codecs.BOM_UTF8).decode("utf-8")
 
@@ -94,7 +109,7 @@ class Sandbox:
         self.project, self.timeout, self.docker = project.resolve(), timeout, docker
         if not self.project.is_dir():
             raise SandboxError(f"{project} is not a folder")
-        self._folder = Path(tempfile.mkdtemp(prefix="bug-fixer-")).resolve()
+        self._folder = new_folder()
         self.root = self._folder / "project"
         self._copy()
         (self._folder / "home").mkdir()

@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -11,7 +12,7 @@ from bug_fixer.cli import main as cli
 from bug_fixer.fixer import write
 from bug_fixer.locate import is_test, places
 from bug_fixer.patch import Rejected, apply, diff, parse, understand
-from bug_fixer.sandbox import Run, Sandbox, SandboxError, _without_network
+from bug_fixer.sandbox import Run, Sandbox, SandboxError, _without_network, new_folder
 from bug_fixer.search import edits
 
 CART = """\
@@ -338,6 +339,19 @@ def test_nothing_is_left_behind(make):
     with Sandbox(make()) as box:
         folder = box._folder
     assert not folder.exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows has these permissions")
+def test_docker_desktop_can_open_the_folder():
+    """It runs as the user, and tempfile leaves its folders only for their owner."""
+    folder = new_folder()
+    try:
+        (folder / "box").mkdir()
+        for path in (folder, folder / "box"):
+            shown = subprocess.run(["icacls", str(path)], capture_output=True, text=True, check=True).stdout
+            assert re.search(rf"\\{re.escape(os.environ['USERNAME'])}:.*\(F\)", shown, re.IGNORECASE), shown
+    finally:
+        shutil.rmtree(folder)
 
 
 def test_diff_without_a_last_newline():
