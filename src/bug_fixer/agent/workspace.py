@@ -103,10 +103,21 @@ class Workspace:
         return ends[0] if len(ends) == 1 else None
 
     def search(self, text: str, limit: int = 25) -> str:
-        """Lines with this text. Definitions go first, then the code, and the tests at the end."""
+        """Lines with this text. If there are none, with its rarest name, because models search for a.b.c or two words."""
+        if (found := self._lines_with(text, limit)) or not text.strip():
+            return found or "The text to search is empty."
+        many = {w: sum(w in t for t in self.files.values()) for w in dict.fromkeys(WORD.findall(text)) if len(w) > 2}
+        if names := [w for w, n in many.items() if n]:
+            best = min(names, key=lambda w: (many[w], -len(w)))
+            return f"No line has {text!r}, but there are lines with {best}:\n{self._lines_with(best, limit)}"
+        near = [name for _, name in rank(text, self.code)[:5]]
+        return f"No line has {text!r}. The closest files are: {', '.join(near) or 'none'}"
+
+    def _lines_with(self, text: str, limit: int) -> str:
+        """Definitions go first, then the code, and the tests at the end."""
         low, found = text.lower(), []
         if not low.strip():
-            return "The text to search is empty."
+            return ""
         define = re.compile(rf"^\s*(?:class|def|async def)\s+{re.escape(text)}\b")
         for name, content in self.files.items():
             if low not in content.lower():
@@ -115,9 +126,6 @@ class Workspace:
                 if low in line.lower():
                     order = 0 if define.match(line) else 2 if self.is_test(name) else 1
                     found.append((order, name, n, line.strip()[:160]))
-        if not found:
-            near = [name for _, name in rank(text, self.code)[:5]]
-            return f"No line has {text!r}. The closest files are: {', '.join(near) or 'none'}"
         found.sort(key=lambda x: x[0])
         lines = [f"{name}:{n}: {line}" for _, name, n, line in found[:limit]]
         more = len(found) - limit

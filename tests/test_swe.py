@@ -24,11 +24,13 @@ def test_the_sample_is_fixed_and_keeps_the_part_of_each_project():
     ]
     sample = swe.choose(data, [])
     assert sample == swe.choose(data[::-1], [])
-    assert [sum(i.startswith(r) for i in sample["test"]) for r in "abc"] == [24, 11, 1]
+    assert [sum(i.startswith(r) for i in sample["test"]) for r in "abc"] == [40, 18, 2]
     assert not set(sample["test"]) & set(sample["tuning"])
+    used = sample["test"][:2]
+    assert not set(swe.choose(data, [], used)["test"]) & set(used)
     gone = sample["test"][0]
     again = swe.choose(data, [gone])
-    assert gone not in again["test"] and len(again["test"]) == 36 and len(set(again["test"]) - set(sample["test"])) == 1
+    assert gone not in again["test"] and len(again["test"]) == 60 and len(set(again["test"]) - set(sample["test"])) == 1
 
 
 def test_the_kind_of_a_failure():

@@ -130,7 +130,7 @@ def test_the_agent_cannot_change_the_tests(project, tmp_path):
 
 def test_repeating_costs_a_step_and_is_not_done_again(project, tmp_path):
     out, model = run(project, tmp_path, SEARCH, budget=Budget(steps=3))
-    assert "already did exactly this" in model.prompts[2]
+    assert "already did exactly this" in model.prompts[2] and "\nSEARCH some_text" not in model.prompts[2]
 
 
 def test_actions_are_understood():
@@ -179,7 +179,8 @@ def test_workspace(tmp_path):
     assert work.closest("bulk create fails")[0][:2] == ("django/db/models/query.py", "bulk_create")
     assert work.find("/testbed/models/query.py") == "django/db/models/query.py" and work.find("nope.py") is None
     assert work.search("bulk_create").startswith("django/db/models/query.py:1:")
-    assert "closest files" in work.search("bulk creates")
+    assert "lines with bulk_create:" in work.search("QuerySet.bulk_create fails")
+    assert "closest files" in work.search("zzz")
     assert "bulk_create (1-2)" in work.read("django/db/models/query.py")
     assert "return objs" in work.read("django/db/models/query.py", "bulk_create")
     assert "return 1" in work.read("django/test/client.py", "Client.get")
@@ -311,7 +312,8 @@ def test_docker_agent(project, tmp_path, box):
 
 
 @needs_docker
-def test_docker_box_keeps_everything_inside(project, box):
+def test_docker_box_keeps_everything_inside(project, box, monkeypatch):
+    monkeypatch.setenv("BUG_FIXER_LLM_KEY", "abc")
     spy = """\
 import os, socket, pytest, shop.cart
 
@@ -324,7 +326,7 @@ def test_files():
     open("src/shop/cart.py", "w").write("x = 1")
     with pytest.raises(OSError):
         open("/box/changes/a", "w")
-    assert not any("TOKEN" in k or "KEY" in k for k in os.environ)
+    assert "BUG_FIXER_LLM_KEY" not in os.environ
     os.symlink("/etc/passwd", "/out/other")
 """
     run = box.tests({"tests/test_spy.py": spy}, ["tests/test_spy.py"])

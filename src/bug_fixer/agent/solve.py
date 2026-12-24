@@ -98,6 +98,7 @@ class Agent:
         self.before: dict[tuple[str, ...], Run] = {}
         self.best: tuple[tuple, dict[str, str]] | None = None
         self.warm = False
+        self.banned = ""  # a tool that was just used twice in the same way
 
     def solve(self) -> Outcome:
         try:
@@ -164,6 +165,8 @@ class Agent:
 
     def _ask(self, actions: list[str], task: str) -> tuple[str, str, str]:
         """One step: the action, what goes with it and the whole answer."""
+        actions = [a for a in actions if a != self.banned] or actions
+        self.banned = ""
         messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": self._prompt(actions, task)}]
         size = sum(len(m["content"]) for m in messages) // 3
         if limit := self.budget.over(size + ANSWER):
@@ -181,6 +184,7 @@ class Agent:
             problem = f"{action} can't be used now. Use one of: {', '.join(actions)}"
         elif (action, argument if action != "EDIT" and action != "TEST" else reply.text) in self.done:
             problem = f"You already did exactly this {action}. Do something different"
+            self.banned = action
         self.done.add((action, argument if action != "EDIT" and action != "TEST" else reply.text))
         tokens = {"tokens_in": reply.prompt_tokens, "tokens_out": reply.completion_tokens}
         self.journal.write(
@@ -290,8 +294,9 @@ class Agent:
         while True:
             actions = ["EDIT"] if reads >= max(1, self.budget.steps // 5) else ["SEARCH", "READ", "EDIT"]
             action, argument, reply = self._ask(actions, task)
-            if action in ("SEARCH", "READ"):
+            if action != "EDIT":
                 reads += 1
+            if action in ("SEARCH", "READ"):
                 self._look(action, argument)
             elif action == "EDIT":
                 if self._try_edit(reply):

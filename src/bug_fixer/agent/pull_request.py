@@ -15,6 +15,8 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from ..patch import diff
+from ..sandbox import read_code, write_code
 from .issue import Issue
 from .solve import Outcome
 
@@ -23,9 +25,9 @@ class PullRequestError(Exception):
     pass
 
 
-def git(folder: Path, *args: str, input: bytes | None = None) -> str:
+def git(folder: Path, *args: str) -> str:
     command = ["git", "-c", f"core.hooksPath={os.devnull}", *args]
-    done = subprocess.run(command, cwd=folder, input=input, capture_output=True)
+    done = subprocess.run(command, cwd=folder, capture_output=True)
     if done.returncode:
         raise PullRequestError(f"git {args[0]}: {done.stderr.decode('utf-8', 'replace').strip()[-600:]}")
     return done.stdout.decode("utf-8", "replace").strip()
@@ -94,7 +96,12 @@ def send(
         return "Nothing was sent."
     clone = folder / "repo"
     git(clone, "checkout", "-q", "-B", data["branch"], "HEAD")
-    git(clone, "apply", "--index", "-", input=patch.encode("utf-8"))
+    # Whole files and not the patch, which does not know if the lines of each file end as in Windows.
+    if diff({n: read_code(clone / n) for n in outcome["files"]}, outcome["files"]) != patch:
+        raise PullRequestError("the clone is not as the agent left it, so nothing was sent")
+    for name, text in outcome["files"].items():
+        write_code(clone / name, text)
+        git(clone, "add", "--", name)
     test = clone / outcome["test_file"]
     test.parent.mkdir(parents=True, exist_ok=True)
     test.write_bytes(outcome["test"].encode("utf-8"))

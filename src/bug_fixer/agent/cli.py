@@ -27,7 +27,7 @@ def _clone(source: str, folder: Path) -> str:
         source = str(local.resolve())
         if git(local, "status", "--porcelain"):
             print("There are changes without a commit in your project. They are not used.", file=sys.stderr)
-    git(folder.parent, "clone", "-q", "--no-hardlinks", "--", source, str(folder))
+    git(folder.parent, "clone", "-q", "-c", "core.autocrlf=false", "--no-hardlinks", "--", source, str(folder))
     if local.is_dir():
         try:
             git(folder, "remote", "set-url", "origin", git(local, "remote", "get-url", "origin"))

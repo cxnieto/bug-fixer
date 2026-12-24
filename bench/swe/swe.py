@@ -9,6 +9,8 @@ the names of the tests that will judge it, not the comments of the issue.
 from __future__ import annotations
 
 import argparse
+import base64
+import gzip
 import hashlib
 import json
 import math
@@ -31,7 +33,7 @@ from bug_fixer.agent.workspace import Workspace
 from bug_fixer.llm import LLM
 
 HERE = Path(__file__).parent
-DATASET, SEED, SIZE, TUNING = "SWE-bench/SWE-bench_Lite", "2026-12-24", 36, 6
+DATASET, SEED, SIZE, TUNING = "SWE-bench/SWE-bench_Lite", "2026-12-24", 60, 6
 PYTHON = "/opt/miniconda3/envs/testbed/bin/python"
 DJANGO = """\
 import django
@@ -61,11 +63,13 @@ def order(row: dict) -> str:
     return hashlib.sha256(f"{SEED} {row['instance_id']}".encode()).hexdigest()
 
 
-def choose(data: list[dict], without: list[str]) -> dict:
-    """Each project has the part that it has in the 300, and inside it the order comes from a hash with a fixed seed."""
+def choose(data: list[dict], without: list[str], tuning: list[str] | None = None) -> dict:
+    """tuning: the ones already used to improve the program, which can never judge it.
+
+    Each project has the part that it has in the 300, and inside it the order comes from a hash with a fixed seed."""
     projects: dict[str, list[str]] = {}
     for row in sorted(data, key=order):
-        if row["instance_id"] not in without:
+        if row["instance_id"] not in {*without, *(tuning or [])}:
             projects.setdefault(row["repo"], []).append(row["instance_id"])
     total = Counter(r["repo"] for r in data)
     exact = {p: SIZE * n / len(data) for p, n in total.items()}
@@ -74,7 +78,13 @@ def choose(data: list[dict], without: list[str]) -> dict:
         size[p] += 1
     test = [i for p in projects for i in projects[p][: size[p]]]
     rest = [r["instance_id"] for r in sorted(data, key=order) if r["instance_id"] not in {*test, *without}]
-    return {"dataset": DATASET, "seed": SEED, "without": without, "test": sorted(test), "tuning": rest[:TUNING]}
+    return {
+        "dataset": DATASET,
+        "seed": SEED,
+        "without": without,
+        "test": sorted(test),
+        "tuning": tuning or rest[:TUNING],
+    }
 
 
 def grade(row: dict, patches: dict[str, str]) -> dict[str, dict | None]:
@@ -183,18 +193,19 @@ def one(row: dict, model: str, out: Path) -> list[dict]:
     title, _, body = row["problem_statement"].partition("\n")
     issue = Issue(title.strip(), body.strip())
     base = {"id": row["instance_id"], "repo": row["repo"], "model": model}
+    results: list[dict] = []
     image = image_for(row)
     try:
         repo = copy_out(image, folder)
         work, box = Workspace(repo), Box(image, timeout=180)
-        results, arms = [], {}
+        arms = {}
         for arm in ("baseline", "agent"):
             start, error = time.perf_counter(), ""
             try:
                 if arm == "baseline":
                     result, answer = baseline.solve(issue, work, LLM(model, timeout=1800))
                 else:
-                    budget = Budget(steps=16, tokens=80_000, seconds=80 * 60)
+                    budget = Budget(steps=20, tokens=80_000, seconds=80 * 60)
                     runs = out / "runs" / model.replace(":", "-") / row["instance_id"]
                     agent = Agent(issue, work, box, LLM(model, timeout=1800), runs, budget, "related", 600, print)
                     result, answer = agent.solve(), ""
@@ -222,6 +233,13 @@ def one(row: dict, model: str, out: Path) -> list[dict]:
             data["kind"] = kind(data)
         return results
     finally:
+        # Also in the log, compressed: it can be read without permission to download the files of the run.
+        runs = out / "runs" / model.replace(":", "-") / row["instance_id"]
+        kept = {f.name: f.read_text("utf-8") for f in runs.glob("*.jsonl")}
+        text = json.dumps({"id": row["instance_id"], "model": model, "rows": results, "files": kept})
+        packed = base64.b64encode(gzip.compress(text.encode("utf-8"))).decode()
+        for n in range(0, len(packed), 8000):
+            print("DATA", row["instance_id"], n // 8000, packed[n : n + 8000], flush=True)
         shutil.rmtree(folder, ignore_errors=True)
         docker("rmi", "-f", image.name, row["image"])
 
@@ -307,7 +325,7 @@ def main() -> int:
         return 0
     data = rows()
     if ns.what == "sample":
-        sample = choose(data, old.get("without", []))
+        sample = choose(data, old.get("without", []), old.get("tuning"))
         file.write_text(json.dumps(sample, indent=1) + "\n", "utf-8")
         print("SAMPLE", json.dumps(sample))
         return 0
