@@ -188,7 +188,21 @@ class Workspace:
     def closest(self, query: str, files: int = 10) -> list[tuple[str, str, int, int]]:
         """The functions that look most like the text of the issue, inside the files that look most like it."""
         names = [name for _, name in rank(query, {n: f"{n}\n{t}" for n, t in self.code.items()})[:files]]
-        return [key for _, key in rank(query, self.functions(names))]
+        named = set(WORD.findall(query))
+        scored = rank(query, self.functions(names))
+        return [k for _, k in sorted(scored, key=lambda x: -x[0] * (1.5 if x[1][1].split(".")[-1] in named else 1))]
+
+    @cached_property
+    def packages(self) -> list[str]:
+        """What this project gives to import."""
+        tops = [PurePosixPath(n).parent for n in self.code if n.endswith("/__init__.py")]
+        tops = [p for p in tops if p.parent.as_posix() in (".", "src", "lib")]
+        return sorted({p.name for p in tops if not p.name.startswith(("test", "doc", "example", "bench"))})[:8]
+
+    def about(self) -> str:
+        """Small models take the code of the person who reports for the code of the project."""
+        what = f" It is the code of {', '.join(self.packages)}." if self.packages else ""
+        return f"The code inside the issue is of the person who reports it.{what} Only the project can be changed."
 
     def related_tests(self, changed: list[str], limit: int = 4) -> list[str]:
         """The test files closest to the changed ones: same name, then same folder, then those that name it."""

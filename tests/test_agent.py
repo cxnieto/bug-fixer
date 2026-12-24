@@ -14,6 +14,7 @@ from bug_fixer.agent.solve import Agent, Outcome, _action, shows_the_bug
 from bug_fixer.agent.workspace import Workspace, rank, words
 from bug_fixer.cli import main as cli
 from bug_fixer.llm import Reply
+from bug_fixer.patch import Rejected, understand
 from bug_fixer.sandbox import Run, Sandbox, SandboxError
 
 CART = """\
@@ -125,7 +126,7 @@ def test_a_change_that_does_not_pass_is_kept_but_not_verified(project, tmp_path)
 def test_the_agent_cannot_change_the_tests(project, tmp_path):
     bad = "EDIT\ntests/test_cart.py\n<<<<<<< SEARCH\ndef test_shipping():\n=======\ndef nothing():\n>>>>>>> REPLACE"
     out, model = run(project, tmp_path, TEST, "WHY: x\nREAD tests/test_cart.py", bad, "-", budget=Budget(steps=4))
-    assert out.status == "no_patch" and "tests can't be changed" in model.prompts[3]
+    assert out.status == "no_patch" and "not one of the files" in model.prompts[3]
 
 
 def test_repeating_costs_a_step_and_is_not_done_again(project, tmp_path):
@@ -185,6 +186,16 @@ def test_workspace(tmp_path):
     assert "return objs" in work.read("django/db/models/query.py", "bulk_create")
     assert "return 1" in work.read("django/test/client.py", "Client.get")
     assert "class Client" in work.read("django/test/client.py", "1-1")
+
+
+def test_the_right_function_of_several_with_the_same_name():
+    source = {
+        "a.py": "class A:\n    def f(self):\n        return 1\n\n\nclass B:\n    def f(self, x, y):\n        z = x + y\n        return z\n"
+    }
+    new = "```python\ndef f(self, x, y):\n    z = x - y\n    return z\n```"
+    assert "z = x - y" in understand(new, source, [], guess=True)["a.py"]
+    with pytest.raises(Rejected, match="2 functions"):
+        understand(new, source, [])
 
 
 def test_words_and_rank():

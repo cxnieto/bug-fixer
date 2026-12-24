@@ -33,8 +33,11 @@ def parse(reply: str, files: list[str]) -> list[tuple[str, str, str]]:
     return out
 
 
-def functions(reply: str, sources: dict[str, str]) -> dict[str, str]:
-    """Small models often write the whole function again. If only one function has that name, it is as good."""
+def functions(reply: str, sources: dict[str, str], guess: bool = False) -> dict[str, str]:
+    """Small models often write the whole function again. If only one function has that name, it is as good.
+
+    guess: with several of that name, take the one that looks clearly more like the new one.
+    """
     changed: dict[str, str] = {}
     for code in FENCE.findall(reply):
         try:
@@ -45,6 +48,8 @@ def functions(reply: str, sources: dict[str, str]) -> dict[str, str]:
         for new in _defs(tree):
             homes = [(f, old) for f, text in sources.items() for old in _defs(ast.parse(changed.get(f, text)))]
             homes = [(f, old) for f, old in homes if old.name == new.name]
+            if len(homes) > 1 and guess:
+                homes = _alike(homes, sources | changed, "\n".join(lines[new.lineno - 1 : new.end_lineno]))
             if len(homes) > 1:
                 raise Rejected(f"there are {len(homes)} functions called {new.name}, so use a SEARCH/REPLACE block")
             if not homes:
@@ -66,6 +71,16 @@ def functions(reply: str, sources: dict[str, str]) -> dict[str, str]:
     return changed
 
 
+def _alike(homes: list, texts: dict[str, str], new: str) -> list:
+    def like(home) -> float:
+        file, old = home
+        text = "\n".join(texts[file].splitlines()[old.lineno - 1 : old.end_lineno])
+        return difflib.SequenceMatcher(None, text.split(), new.split(), autojunk=False).ratio()
+
+    scored = sorted(((like(h), n) for n, h in enumerate(homes)), reverse=True)
+    return [homes[scored[0][1]]] if scored[0][0] > scored[1][0] + 0.1 else homes
+
+
 def _defs(tree: ast.AST) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
     """Functions and methods, but not the ones inside another function."""
     out = []
@@ -78,12 +93,16 @@ def _defs(tree: ast.AST) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
 
 
 def understand(
-    reply: str, sources: dict[str, str], files: list[str], protected: Callable[[str], bool] = is_test
+    reply: str,
+    sources: dict[str, str],
+    files: list[str],
+    protected: Callable[[str], bool] = is_test,
+    guess: bool = False,
 ) -> dict[str, str]:
     """The files that change with this answer, whichever of the two ways it uses."""
     if blocks := parse(reply, files):
         return apply(blocks, sources, protected)
-    changed = functions(reply, sources)
+    changed = functions(reply, sources, guess)
     if not changed:
         raise Rejected("there was no SEARCH/REPLACE block and no whole function of the project in the answer")
     return _checked(changed, sources)
