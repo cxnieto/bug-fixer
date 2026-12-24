@@ -22,9 +22,17 @@ def show(result: Result) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] in ("issue", "log", "pr"):
+        from .agent.cli import main as agent
+
+        for stream in (sys.stdout, sys.stderr):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        return agent(argv)
     parser = argparse.ArgumentParser(
         prog="bug-fixer",
         description="Fixes a failing test on a copy of the project and proves it with the whole suite.",
+        epilog="To start from an issue and not from a test: bug-fixer issue --help",
     )
     parser.add_argument("project", type=Path)
     parser.add_argument("--test", action="append", metavar="ID", help="fix only this test, as pytest writes it")

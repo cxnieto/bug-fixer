@@ -61,7 +61,7 @@ def pytest_runtest_protocol(item, nextitem):
     found["lines"] = {k: sorted(v) for k, v in lines.items()}
 
 
-def pytest_runtest_logreport(report: pytest.TestReport):
+def pytest_runtest_logreport(report):
     found = globals()["report"]["tests"].setdefault(report.nodeid, {"outcome": "passed", "text": ""})
     if report.failed:
         found.update(outcome="failed" if report.when == "call" else "error", text=str(report.longrepr)[-MAX_TEXT:])

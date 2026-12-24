@@ -4,12 +4,22 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
+from dataclasses import dataclass
 
 
 class LLMError(RuntimeError):
     pass
+
+
+@dataclass(frozen=True)
+class Reply:
+    text: str
+    prompt_tokens: int
+    completion_tokens: int
+    seconds: float
 
 
 class LLM:
@@ -19,16 +29,24 @@ class LLM:
         self.timeout = timeout
 
     def __call__(self, messages: list[dict]) -> str:
-        body = {"model": self.model, "messages": messages, "max_tokens": 1200, "seed": len(messages)}
-        body["temperature"] = 0 if len(messages) < 3 else 0.5
+        return self.chat(messages, 1200, 0 if len(messages) < 3 else 0.5, len(messages)).text
+
+    def chat(self, messages: list[dict], max_tokens: int, temperature: float = 0, seed: int = 0) -> Reply:
+        """The answer with the tokens that the server counted, which are the ones that the budget of the agent uses."""
+        body = {"model": self.model, "messages": messages, "max_tokens": max_tokens, "seed": seed}
+        body["temperature"] = temperature
         headers = {"Content-Type": "application/json"}
         if key := os.environ.get("BUG_FIXER_LLM_KEY"):
             headers["Authorization"] = f"Bearer {key}"
         request = urllib.request.Request(f"{self.base_url}/chat/completions", json.dumps(body).encode(), headers)
+        start = time.perf_counter()
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                return json.load(response)["choices"][0]["message"]["content"] or ""
+                data = json.load(response)
+            text, usage = data["choices"][0]["message"]["content"] or "", data.get("usage") or {}
         except (urllib.error.URLError, TimeoutError, KeyError, IndexError, ValueError) as e:
             raise LLMError(
                 f"{self.model} did not answer at {self.base_url}. Is Ollama open, and is the model downloaded? ({e})"
             ) from e
+        spent = time.perf_counter() - start
+        return Reply(text, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0), spent)

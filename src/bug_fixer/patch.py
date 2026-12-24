@@ -6,6 +6,7 @@ import ast
 import difflib
 import re
 import textwrap
+from collections.abc import Callable
 from pathlib import PurePosixPath
 
 from .locate import is_test
@@ -76,21 +77,25 @@ def _defs(tree: ast.AST) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
     return out
 
 
-def understand(reply: str, sources: dict[str, str], files: list[str]) -> dict[str, str]:
+def understand(
+    reply: str, sources: dict[str, str], files: list[str], protected: Callable[[str], bool] = is_test
+) -> dict[str, str]:
     """The files that change with this answer, whichever of the two ways it uses."""
     if blocks := parse(reply, files):
-        return apply(blocks, sources)
+        return apply(blocks, sources, protected)
     changed = functions(reply, sources)
     if not changed:
         raise Rejected("there was no SEARCH/REPLACE block and no whole function of the project in the answer")
     return _checked(changed, sources)
 
 
-def apply(blocks: list[tuple[str, str, str]], sources: dict[str, str]) -> dict[str, str]:
+def apply(
+    blocks: list[tuple[str, str, str]], sources: dict[str, str], protected: Callable[[str], bool] = is_test
+) -> dict[str, str]:
     """The files that change, with their new text."""
     changed: dict[str, str] = {}
     for name, old, new in blocks:
-        name = _file(name, sources)
+        name = _file(name, sources, protected)
         text = changed.get(name, sources[name])
         changed[name] = _replace(name, text, old, new)
     return _checked(changed, sources)
@@ -114,7 +119,7 @@ def check(name: str, before: str, after: str) -> None:
         raise Rejected("the code can't look at the tests or stop the program")
 
 
-def _file(name: str, sources: dict[str, str]) -> str:
+def _file(name: str, sources: dict[str, str], protected: Callable[[str], bool]) -> str:
     name = name.removeprefix("./")
     found = [s for s in sources if s == name or s.endswith(f"/{name}")]
     if not found and ".." not in name:
@@ -122,7 +127,7 @@ def _file(name: str, sources: dict[str, str]) -> str:
     if len(found) != 1:
         raise Rejected(f"{name or 'the file'} is not one of the files of the project")
     path = PurePosixPath(found[0])
-    if is_test(found[0]) or path.name in ("conftest.py", "setup.py", "noxfile.py"):
+    if protected(found[0]) or path.name in ("conftest.py", "setup.py", "noxfile.py"):
         raise Rejected("the tests can't be changed, only the code")
     return found[0]
 

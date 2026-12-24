@@ -1,56 +1,86 @@
 name: bench
+
+# Measures with real models. It takes hours on CPU, so it only starts by hand.
 on:
   workflow_dispatch:
+    inputs:
+      what:
+        type: choice
+        options: [bugs, swe-sample, swe-gold, swe-tuning, swe-test]
+        default: bugs
+
 jobs:
-  probe:
+  bugs:
+    if: inputs.what == 'bugs'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { model: "qwen2.5-coder:1.5b", options: "--how model" }
+          - { model: "qwen2.5-coder:7b", options: "--how model" }
+          - { model: "qwen2.5-coder:7b", options: "--how model --no-locate" }
+          - { model: "qwen2.5-coder:7b", options: "--how both" }
+    env:
+      BUG_FIXER_LLM: ${{ matrix.model }}
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: |
-          lscpu | grep -E 'Model name|^CPU\(s\)|avx512f' | cut -c1-120; free -g; df -h / /mnt
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL; df -h /
-      - run: pip install -q swebench==5.0.2 datasets
-      - run: |
-          cat > p.py <<'P'
-          from datasets import load_dataset
-          import json, collections
-          d = load_dataset("SWE-bench/SWE-bench_Lite", split="test")
-          print(len(d), d.column_names)
-          print(collections.Counter(r["repo"] for r in d))
-          for i in (0, 60, 200):
-              r = d[i]
-              print(json.dumps({k: (str(v)[:900] if k in ("eval_script",) else str(v)[:120]) for k, v in r.items()}, indent=1))
-          seen = {}
-          for r in d:
-              seen.setdefault(r["repo"], (r["image"], [l for l in r["eval_script"].splitlines() if any(x in l for x in ("runtests", "bin/test", "pytest", "tox"))]))
-          for k, v in seen.items(): print(k, v)
-          open("images", "w").write("\n".join(v[0] for v in seen.values()))
+        with:
+          python-version: "3.13"
+      - run: pip install -e .
+      - run: bash bench/ollama.sh "$BUG_FIXER_LLM"
+      - run: python bench/run_bench.py ${{ matrix.options }} --out bench/results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ strategy.job-index }}
+          path: bench/results
+
+  plan:
+    if: startsWith(inputs.what, 'swe-')
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - id: plan
+        env:
+          WHAT: ${{ inputs.what }}
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'P'
+          import json, os
+          def shards(n, **more): return [{"shard": f"{i}/{n}", "name": f"{more['what']}-{more['model'][-3:].strip(':')}-{i}", **more} for i in range(n)]
+          small, big = "qwen2.5-coder:7b", "qwen2.5-coder:14b"
+          jobs = {
+              "swe-sample": shards(1, what="sample", part="test", model=""),
+              "swe-gold": shards(6, what="gold", part="test", model="") + shards(1, what="gold", part="tuning", model="tun"),
+              "swe-tuning": shards(6, what="run", part="tuning", model=small),
+              "swe-test": shards(7, what="run", part="test", model=small) + shards(12, what="run", part="test", model=big),
+          }[os.environ["WHAT"]]
+          print("jobs=" + json.dumps(jobs))
           P
-          python p.py
-      - run: |
-          for i in $(cat images); do
-            s=$(date +%s); docker pull -q $i > /dev/null; e=$(date +%s)
-            echo "== $i pull $((e-s))s $(docker image inspect -f '{{.Size}} user={{.Config.User}} wd={{.Config.WorkingDir}} {{json .Config.Env}}' $i)"
-            docker run --rm --network=none $i bash -lc 'which python; python -V; python -c "import pytest; print(\"pytest\", pytest.__version__)" 2>&1 | tail -1; ls -ld /testbed /opt/miniconda3/envs/testbed/bin /root; id; git -C /testbed status --short | head -3; git -C /testbed log --oneline | head -2; du -sh /testbed' 2>&1
-            docker rmi -f $i > /dev/null
-          done
-      - run: |
-          curl -fsSL https://ollama.com/install.sh | sh > /dev/null 2>&1; sleep 5
-          for m in qwen2.5-coder:7b qwen2.5-coder:14b; do
-            ollama pull $m > /dev/null 2>&1; ollama show $m | head -20
-            python - "$m" <<'P'
-          import json, sys, urllib.request, random
-          random.seed(1)
-          def go(text, n=150):
-              b = {"model": sys.argv[1], "prompt": text, "stream": False, "options": {"num_ctx": 8192, "num_predict": n}}
-              r = json.load(urllib.request.urlopen(urllib.request.Request("http://localhost:11434/api/generate", json.dumps(b).encode()), timeout=1800))
-              print(sys.argv[1], r.get("prompt_eval_count"), "prompt tok/s", round(r["prompt_eval_count"]/(r["prompt_eval_duration"]/1e9),1), r["eval_count"], "gen tok/s", round(r["eval_count"]/(r["eval_duration"]/1e9),1), flush=True)
-          go("hi", 5)
-          base = "\n".join(f"def f{random.randint(0,99999)}(x): return x + {random.randint(0,999)}" for _ in range(200))
-          go(base + "\nWrite a long poem.")
-          go(base + "\nWrite a long story about code.")
-          P
-            free -g | sed -n 2p
-          done
+
+  swe:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -q -e . swebench==5.0.2 datasets
+      - if: matrix.job.what == 'run'
+        run: bash bench/ollama.sh "${{ matrix.job.model }}"
+      - run: >-
+          python -u bench/swe/swe.py ${{ matrix.job.what }} --part ${{ matrix.job.part }}
+          --model "${{ matrix.job.model }}" --shard ${{ matrix.job.shard }} --out results --minutes 260
+      - if: always() && matrix.job.what == 'run'
+        uses: actions/upload-artifact@v4
+        with:
+          name: swe-${{ matrix.job.name }}
+          path: results

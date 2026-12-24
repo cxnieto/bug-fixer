@@ -28,7 +28,7 @@ packages = ["src/bug_fixer"]
 [tool.ruff]
 line-length = 120
 target-version = "py311"
-extend-exclude = ["bench/*/"]
+extend-exclude = ["bench/billing", "bench/planner", "bench/textkit"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
