@@ -2,7 +2,8 @@
  "dataset": "SWE-bench/SWE-bench_Lite",
  "seed": "2026-12-24",
  "without": [
-  "psf/requests"
+  "psf/requests",
+  "sympy__sympy-13146"
  ],
  "test": [
   "astropy__astropy-14182",

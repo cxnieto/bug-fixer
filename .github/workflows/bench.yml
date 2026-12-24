@@ -55,7 +55,7 @@ jobs:
               "swe-sample": shards(1, what="sample", part="test", model=""),
               "swe-gold": shards(6, what="gold", part="test", model="") + shards(1, what="gold", part="tuning", model="tun"),
               "swe-tuning": shards(6, what="run", part="tuning", model=small),
-              "swe-test": shards(7, what="run", part="test", model=small) + shards(12, what="run", part="test", model=big),
+              "swe-test": shards(8, what="run", part="test", model=small) + shards(20, what="run", part="test", model=big),
           }[os.environ["WHAT"]]
           print("jobs=" + json.dumps(jobs))
           P
@@ -78,7 +78,7 @@ jobs:
         run: bash bench/ollama.sh "${{ matrix.job.model }}"
       - run: >-
           python -u bench/swe/swe.py ${{ matrix.job.what }} --part ${{ matrix.job.part }}
-          --model "${{ matrix.job.model }}" --shard ${{ matrix.job.shard }} --out results --minutes 260
+          --model "${{ matrix.job.model }}" --shard ${{ matrix.job.shard }} --out results --minutes 250
       - if: always() && matrix.job.what == 'run'
         uses: actions/upload-artifact@v4
         with:
