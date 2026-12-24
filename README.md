@@ -93,7 +93,7 @@ The server has to give the model 8,192 tokens of context (`OLLAMA_CONTEXT_LENGTH
 
 A program puts each case in its row by comparing the change with the real fix. "Right" is where the real fix is, so a good fix in another place would count as wrong.
 
-**The tests that the model writes are the main problem.** They fail, but not because of the issue:
+**The tests that the model writes look like the main problem.** Most of them fail, but not because of the issue:
 
 | Agent | 7B | 14B |
 | --- | ---: | ---: |
@@ -102,7 +102,7 @@ A program puts each case in its row by comparing the change with the real fix. "
 | said that its change was verified | 2 | 4 |
 | and it was resolved | 0 | 1 |
 
-- **A wrong test makes it lose a good answer.** Six times one answer solved the issue and the agent did not, and in all six its test was wrong. `django-16046` says "when null", but the error that it describes comes from an empty text. One answer of the 14B solves it (`if str_number and str_number[0] == "-"`). The agent wrote a test for `None`, and only fixed `None`.
+- **A wrong test seems to make it lose good answers.** Six times one answer solved the issue and the agent did not, and in all six its test was wrong. `django-16046` says "when null", but the error that it describes comes from an empty text. One answer of the 14B solves it (`if str_number and str_number[0] == "-"`). The agent wrote a test for `None`, and only fixed `None`.
 - **"Verified" is worth little with these models.** Only one of six was right. In `scikit-learn-10508` the test is good, but it only tries `transform`, and the real fix also changes `inverse_transform`. This is why the pull request asks to read the new test first.
 - **What the agent does better is to give a change.** One answer leaves nothing useful in almost half of the cases: it copies the function as it was, or corrects the code of the person who wrote the issue. The agent sees the rejection and tries again, but many of those changes go to the wrong file.
 - **Many steps are lost.** 29% of the steps of the 7B and 18% of the 14B repeat an action that was already done, and almost half of the edits (50% and 44%) can't be applied. Most of the runs end because there are no more steps.
