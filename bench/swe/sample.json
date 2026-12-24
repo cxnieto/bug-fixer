@@ -51,7 +51,6 @@
   "sphinx-doc__sphinx-7975",
   "sphinx-doc__sphinx-8474",
   "sympy__sympy-11400",
-  "sympy__sympy-13146",
   "sympy__sympy-13471",
   "sympy__sympy-13773",
   "sympy__sympy-14308",
@@ -65,7 +64,8 @@
   "sympy__sympy-20049",
   "sympy__sympy-20322",
   "sympy__sympy-20590",
-  "sympy__sympy-21614"
+  "sympy__sympy-21614",
+  "sympy__sympy-22005"
  ],
  "tuning": [
   "pallets__flask-4992",
