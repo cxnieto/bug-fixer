@@ -177,6 +177,8 @@ def kind(row: dict) -> str:
     """Where it stopped, from facts and not from an opinion. The first that is true."""
     if row["resolved"]:
         return "resolved"
+    if row["error"]:
+        return "the program failed"
     if row["resolved"] is None:
         return "not judged"
     if not row["diff"]:
@@ -259,7 +261,16 @@ def mcnemar(first: int, second: int) -> float:
     return min(1.0, 2 * tail)
 
 
-KINDS = ["resolved", "breaks other tests", "wrong change", "wrong function", "wrong file", "no change", "not judged"]
+KINDS = [
+    "resolved",
+    "breaks other tests",
+    "wrong change",
+    "wrong function",
+    "wrong file",
+    "no change",
+    "the program failed",
+    "not judged",
+]
 
 
 def report(data: list[dict], wanted: list[str]) -> str:

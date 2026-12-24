@@ -4,14 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "bug-fixer"
-version = "0.1.0"
-description = "Fixes a failing test on a copy of the project and proves it with the whole suite."
+version = "0.2.0"
+description = "From a failing test or an issue of GitHub to a fix that is proved with the tests, on a copy."
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Christian Xavier Nieto" }]
 requires-python = ">=3.11"
 dependencies = ["pytest>=8"]
-keywords = ["program-repair", "agents", "llm", "fault-localization", "testing", "sandbox"]
+keywords = ["program-repair", "agents", "llm", "fault-localization", "testing", "sandbox", "swe-bench"]
 
 [project.optional-dependencies]
 dev = ["ruff>=0.6"]

@@ -64,13 +64,18 @@ def functions(reply: str, sources: dict[str, str], guess: bool = False) -> dict[
             piece = textwrap.dedent("\n".join(lines[new.lineno - 1 : new.end_lineno]))
             if ast.get_docstring(old) and not ast.get_docstring(new) and len(old.body) > 1:
                 first, body = old.body[0], new.body[0]
-                doc = textwrap.dedent("\n".join(now[first.lineno - 1 : first.end_lineno]))
+                margin = " " * first.col_offset  # a line of the text can start before it, so dedent is not enough
+                doc = "\n".join(x.removeprefix(margin) for x in now[first.lineno - 1 : first.end_lineno])
                 head = piece.split("\n")
                 at = body.lineno - new.lineno
                 doc = textwrap.indent(doc, " " * (body.col_offset - new.col_offset))
                 piece = "\n".join([*head[:at], *doc.split("\n"), *head[at:]]) if at else piece
             piece = textwrap.indent(piece, " " * old.col_offset)
             changed[file] = newline.join([*now[: old.lineno - 1], *piece.split("\n"), *now[old.end_lineno :]])
+            try:
+                ast.parse(changed[file])
+            except (SyntaxError, ValueError) as e:
+                raise Rejected(f"with the new {new.name}, {file} would not be valid Python: {e}") from e
     return changed
 
 

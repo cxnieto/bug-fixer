@@ -181,6 +181,16 @@ def test_a_whole_function_is_also_an_answer():
         understand("```python\ndef f(x):\n    return 5\n```", twice, ["a.py"])
 
 
+def test_a_docstring_that_starts_before_its_margin_is_kept():
+    """This stopped the program in a case of SWE-bench."""
+    source = {
+        "a.py": 'class A:\n    def f(self):\n        """One.\n\nTwo.\n        """\n        return 1\n\n    def g(self):\n        return 2\n'
+    }
+    reply = "```python\nclass A:\n    def f(self):\n        return 5\n\n    def g(self):\n        return 6\n```"
+    out = understand(reply, source, ["a.py"])["a.py"]
+    assert "Two." in out and "return 5" in out and "return 6" in out
+
+
 def test_windows_files_keep_their_marks(make):
     text = b"\xef\xbb\xbf" + ("# \u00f1and\u00fa\n" + CART).replace("\n", "\r\n").encode()
     root = make({"cart.py": text, "test_cart.py": TESTS})

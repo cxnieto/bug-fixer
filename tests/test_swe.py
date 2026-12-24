@@ -34,11 +34,19 @@ def test_the_sample_is_fixed_and_keeps_the_part_of_each_project():
 
 
 def test_the_kind_of_a_failure():
-    row = {"resolved": False, "diff": "x", "real": {"a.py": ["f"]}, "own": {"a.py": ["f"]}, "fixes_issue": False}
+    row = {
+        "resolved": False,
+        "diff": "x",
+        "real": {"a.py": ["f"]},
+        "own": {"a.py": ["f"]},
+        "fixes_issue": False,
+        "error": "",
+    }
     assert swe.kind(row) == "wrong change" and swe.kind(row | {"fixes_issue": True}) == "breaks other tests"
     assert swe.kind(row | {"own": {"a.py": ["g"]}}) == "wrong function"
     assert swe.kind(row | {"own": {"b.py": ["f"]}}) == "wrong file"
     assert swe.kind(row | {"diff": ""}) == "no change" and swe.kind(row | {"resolved": None}) == "not judged"
+    assert swe.kind(row | {"resolved": None, "error": "IndentationError"}) == "the program failed"
 
 
 def test_the_functions_of_a_patch(tmp_path):
