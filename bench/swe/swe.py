@@ -314,6 +314,7 @@ def main() -> int:
     parser.add_argument("--part", choices=["test", "tuning"], default="test")
     parser.add_argument("--model", default="qwen2.5-coder:7b")
     parser.add_argument("--shard", default="0/1")
+    parser.add_argument("--ids", default="", help="only these cases, to repeat the ones where the machine failed")
     parser.add_argument("--minutes", type=float, default=330, help="do not start another after this")
     parser.add_argument("--out", type=Path, default=HERE / "results")
     ns = parser.parse_args()
@@ -331,7 +332,7 @@ def main() -> int:
         print("SAMPLE", json.dumps(sample))
         return 0
     index, of = map(int, ns.shard.split("/"))
-    ids = old[ns.part][index::of]
+    ids = [i for i in old[ns.part] if i in ns.ids.split()][index::of] if ns.ids else old[ns.part][index::of]
     ns.out.mkdir(parents=True, exist_ok=True)
     for row in [r for r in data if r["instance_id"] in ids]:
         if (time.perf_counter() - start) / 60 > ns.minutes:

@@ -6,8 +6,14 @@ on:
     inputs:
       what:
         type: choice
-        options: [bugs, swe-sample, swe-gold, swe-tuning, swe-test]
+        options: [bugs, swe-sample, swe-gold, swe-tuning, swe-test, swe-repeat]
         default: bugs
+      ids:
+        description: "for swe-repeat: cases of SWE-bench, with spaces"
+        default: ""
+      model:
+        description: "for swe-repeat"
+        default: "qwen2.5-coder:14b"
 
 jobs:
   bugs:
@@ -46,6 +52,8 @@ jobs:
       - id: plan
         env:
           WHAT: ${{ inputs.what }}
+          IDS: ${{ inputs.ids }}
+          MODEL: ${{ inputs.model }}
         run: |
           python3 - >> "$GITHUB_OUTPUT" <<'P'
           import json, os
@@ -56,6 +64,7 @@ jobs:
               "swe-gold": shards(6, what="gold", part="test", model="") + shards(1, what="gold", part="tuning", model="tun"),
               "swe-tuning": shards(6, what="run", part="tuning", model=small),
               "swe-test": shards(8, what="run", part="test", model=small) + shards(20, what="run", part="test", model=big),
+              "swe-repeat": shards(len(os.environ["IDS"].split()) or 1, what="run", part="test", model=os.environ["MODEL"]),
           }[os.environ["WHAT"]]
           print("jobs=" + json.dumps(jobs))
           P
@@ -76,9 +85,11 @@ jobs:
       - run: pip install -q -e . swebench==5.0.2 datasets
       - if: matrix.job.what == 'run'
         run: bash bench/ollama.sh "${{ matrix.job.model }}"
-      - run: >-
+      - env:
+          IDS: ${{ inputs.ids }}
+        run: >-
           python -u bench/swe/swe.py ${{ matrix.job.what }} --part ${{ matrix.job.part }}
-          --model "${{ matrix.job.model }}" --shard ${{ matrix.job.shard }} --out results --minutes 250
+          --model "${{ matrix.job.model }}" --shard ${{ matrix.job.shard }} --out results --minutes 250 --ids "$IDS"
       - if: always() && matrix.job.what == 'run'
         uses: actions/upload-artifact@v4
         with:
