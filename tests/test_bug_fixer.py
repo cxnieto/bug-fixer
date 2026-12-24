@@ -140,6 +140,7 @@ def test_model_can_read_other_functions(make):
         ),
         (block("    result = 0", "    result = 0"), "does not change anything"),
         (block("", "x = 1"), "empty"),
+        (block("    result = 0", "    result = 1\n    # ... rest of the function"), "left out"),
     ],
 )
 def test_patches_that_are_rejected(reply, why):

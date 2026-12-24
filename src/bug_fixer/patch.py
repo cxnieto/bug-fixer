@@ -19,6 +19,9 @@ CHEATS = re.compile(
 )
 
 
+LAZY = re.compile(r"#\s*(?:\.\.\.|(?:the )?(?:rest|remaining|remainder)\b|(?:\.\.\. ?)?existing code)", re.IGNORECASE)
+
+
 class Rejected(Exception):
     """The message is for the model."""
 
@@ -134,6 +137,8 @@ def check(name: str, before: str, after: str) -> None:
         ast.parse(after)
     except (SyntaxError, ValueError) as e:
         raise Rejected(f"{name} would not be valid Python: {e}") from e
+    if set(LAZY.findall(after)) - set(LAZY.findall(before)):
+        raise Rejected("a part of the function was left out with a comment. Write all of its lines")
     if set(CHEATS.findall(after)) - set(CHEATS.findall(before)):
         raise Rejected("the code can't look at the tests or stop the program")
 

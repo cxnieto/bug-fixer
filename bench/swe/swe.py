@@ -64,20 +64,21 @@ def order(row: dict) -> str:
 
 
 def choose(data: list[dict], without: list[str], tuning: list[str] | None = None) -> dict:
-    """tuning: the ones already used to improve the program, which can never judge it.
+    """without: cases or whole projects that can't be judged here, because not even the official fix passes.
+    tuning: the ones already used to improve the program, which can never judge it.
 
     Each project has the part that it has in the 300, and inside it the order comes from a hash with a fixed seed."""
     projects: dict[str, list[str]] = {}
     for row in sorted(data, key=order):
-        if row["instance_id"] not in {*without, *(tuning or [])}:
+        if not {row["instance_id"], row["repo"]} & {*without, *(tuning or [])}:
             projects.setdefault(row["repo"], []).append(row["instance_id"])
-    total = Counter(r["repo"] for r in data)
-    exact = {p: SIZE * n / len(data) for p, n in total.items()}
+    total = Counter(r["repo"] for r in data if r["repo"] in projects)
+    exact = {p: SIZE * n / total.total() for p, n in total.items()}
     size = {p: int(x) for p, x in exact.items()}
     for p in sorted(exact, key=lambda p: (size[p] - exact[p], p))[: SIZE - sum(size.values())]:
         size[p] += 1
     test = [i for p in projects for i in projects[p][: size[p]]]
-    rest = [r["instance_id"] for r in sorted(data, key=order) if r["instance_id"] not in {*test, *without}]
+    rest = [r["instance_id"] for r in sorted(data, key=order) if not {r["instance_id"], r["repo"]} & {*test, *without}]
     return {
         "dataset": DATASET,
         "seed": SEED,
