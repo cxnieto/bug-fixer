@@ -103,7 +103,7 @@ class Workspace:
         return ends[0] if len(ends) == 1 else None
 
     def search(self, text: str, limit: int = 25) -> str:
-        """Lines with this text. If there are none, with its rarest name, because models search for a.b.c or two words."""
+        """Lines with this text. If there are none, with its rarest name: models search for a.b.c or for two words."""
         if (found := self._lines_with(text, limit)) or not text.strip():
             return found or "The text to search is empty."
         many = {w: sum(w in t for t in self.files.values()) for w in dict.fromkeys(WORD.findall(text)) if len(w) > 2}
