@@ -9,6 +9,8 @@ Two tools for Python projects, that work on a copy and prove what they say with 
 
 With small local models the agent solves few real issues, and it is not better than asking the same model once. [The measure is below](#the-agent-on-swe-bench-lite), with the reasons.
 
+![A test of a shop fails. bug-fixer tries five small changes and shows the one that fixes it](docs/demo.gif)
+
 ## From a failing test
 
 ```text
