@@ -64,6 +64,8 @@ The server has to give the model 8,192 tokens of context (`OLLAMA_CONTEXT_LENGTH
 | Check | nothing | The new test passes and no test that passed before fails. Only then it is *verified* |
 
 - **Budget.** 24 steps, 120,000 tokens and 40 minutes, or what you say with `--steps`, `--tokens` and `--minutes`. It stops before the step that could pass the limit, and keeps the best change as *unverified*.
+- **Money.** With a paid API, `--dollars 0.50 --price 0.15 0.60` stops before passing that amount. The prices are for a million tokens, in and out.
+- **Useless answers.** It also stops after 10 answers in a row that can't be used: no action, a repeated one or an edit that does not apply. The number comes from the 120 saved runs of the benchmark: 18 of them reach it, none of those found a change after it, and with 8 one would have been lost. It saves little, 2% of the tokens.
 - **Record.** `journal.jsonl` has a line for each decision of the model and of the program: action, reason, result and what was spent. `transcript.jsonl` has the exact texts.
 - **Whole suite.** If it does not end in time, the test files closest to the change are used, and the pull request says which ones.
 - **The pull request.** `bug-fixer pr` shows the title, the text, the change and the new test, and sends them with [`gh`](https://cli.github.com) only if a person at a terminal writes `owner/repo#12`. There is no option to skip it, and a change that is not verified can't be sent.

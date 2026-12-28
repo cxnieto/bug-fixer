@@ -174,7 +174,7 @@ class Agent:
             raise Stop(limit)
         reply = self.llm.chat(messages, ANSWER, 0.5 if self.warm else 0, self.budget.used_steps)
         self.budget.used_steps += 1
-        self.budget.used_tokens += reply.prompt_tokens + reply.completion_tokens
+        self.budget.pay(reply.prompt_tokens, reply.completion_tokens)
         self.journal.transcript(messages, reply.text)
         action, argument = _action(reply.text, self.phase)
         why = WHY.search(reply.text)
@@ -199,6 +199,10 @@ class Agent:
         )
         self.log(f"[{self.phase}] step {self.budget.used_steps}: {action or 'nothing'} {argument[:80]}")
         self.warm = bool(problem)
+        # an edit is useful when it can be applied, and that is known later
+        self.budget.useless_now = (
+            self.budget.useless_now + 1 if problem else self.budget.useless_now * (action == "EDIT")
+        )
         if problem:
             self._result(f"{action or 'no action'} {argument[:60]}".strip(), problem)
             return "", "", reply.text
@@ -331,10 +335,12 @@ class Agent:
         try:
             changes = understand(reply, sources, list(sources), self.work.is_test, guess=True)
         except Rejected as e:
+            self.budget.useless_now += 1
             self._note("reject the change", result=str(e)[:300])
             self._result("EDIT", f"The change could not be used: {e}.")
             self.warm = True
             return False
+        self.budget.useless_now = 0
         good, why, score = self._check(changes)
         self._note("check the change", result=why.splitlines()[0][:300], accepted=good, files=sorted(changes))
         if self.best is None or score > self.best[0]:
@@ -402,10 +408,10 @@ class Agent:
         ask = "Explain this fix to the person who reviews it, in at most four sentences: the cause, and what changes."
         text = f"{self.issue.text[:3000]}\n\n{self.out.diff[:6000]}\n\n{ask} Do not say that it is tested."
         messages = [{"role": "user", "content": text}]
-        if self.budget.over(len(text) // 3 + 300) in ("tokens", "seconds"):
+        if self.budget.over(len(text) // 3 + 300) in ("tokens", "money", "seconds"):
             return
         reply = self.llm.chat(messages, 300)
-        self.budget.used_tokens += reply.prompt_tokens + reply.completion_tokens
+        self.budget.pay(reply.prompt_tokens, reply.completion_tokens)
         self.journal.transcript(messages, reply.text)
         self.out.explanation = reply.text.strip()
 

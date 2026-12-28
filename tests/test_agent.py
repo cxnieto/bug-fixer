@@ -102,12 +102,31 @@ def test_from_the_issue_to_a_verified_change(project, tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("budget", "stop"), [(Budget(steps=3), "steps"), (Budget(tokens=4000), "tokens"), (Budget(seconds=0), "seconds")]
+    ("budget", "stop"),
+    [(Budget(steps=3), "steps"), (Budget(tokens=4000, useless=99), "tokens"), (Budget(seconds=0), "seconds")],
 )
 def test_the_budget_is_never_passed(project, tmp_path, budget, stop):
     out, _ = run(project, tmp_path, SEARCH, "nothing useful", budget=budget)
     assert (out.status, out.stopped_by) == ("no_patch", stop)
     assert budget.used_steps <= budget.steps and budget.used_tokens <= budget.tokens
+
+
+def test_it_stops_when_the_answers_are_useless(project, tmp_path):
+    out, _ = run(project, tmp_path, *["-"] * 9, budget=Budget(useless=4))
+    assert (out.status, out.stopped_by, out.spent["steps"]) == ("no_patch", "useful answers", 4)
+
+
+def test_a_useful_answer_starts_the_count_again(project, tmp_path):
+    reads = [f"WHY: x\nSEARCH word{n}" for n in range(4)]
+    answers = [a for r in reads[:3] for a in ("-", "-", r)]
+    out, _ = run(project, tmp_path, *answers, *["-"] * 3, budget=Budget(steps=40, useless=3))
+    assert (out.stopped_by, out.spent["steps"]) == ("useful answers", 12)
+
+
+def test_the_money_is_never_passed(project, tmp_path):
+    budget = Budget(dollars=0.004, price_in=1, price_out=2)
+    out, _ = run(project, tmp_path, SEARCH, budget=budget)
+    assert out.stopped_by == "money" and budget.used_dollars <= 0.004
 
 
 def test_without_a_reproduction_nothing_is_verified(project, tmp_path):

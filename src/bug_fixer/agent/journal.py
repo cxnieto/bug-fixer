@@ -13,8 +13,14 @@ class Budget:
     steps: int = 24
     tokens: int = 120_000
     seconds: float = 2400
+    useless: int = 10  # answers in a row that can not be used
+    dollars: float = 0  # 0 is no limit
+    price_in: float = 0  # dollars for each million tokens
+    price_out: float = 0
     used_steps: int = 0
     used_tokens: int = 0
+    used_dollars: float = 0
+    useless_now: int = 0
     started: float = field(default_factory=time.perf_counter)
 
     @property
@@ -27,10 +33,19 @@ class Budget:
             return "steps"
         if self.used_tokens + next_call > self.tokens:
             return "tokens"
+        if self.dollars and self.used_dollars + next_call * max(self.price_in, self.price_out) / 1e6 > self.dollars:
+            return "money"
+        if self.useless_now >= self.useless:
+            return "useful answers"
         return "seconds" if self.used_seconds >= self.seconds else ""
 
+    def pay(self, tokens_in: int, tokens_out: int) -> None:
+        self.used_tokens += tokens_in + tokens_out
+        self.used_dollars += (tokens_in * self.price_in + tokens_out * self.price_out) / 1e6
+
     def spent(self) -> dict:
-        return {"steps": self.used_steps, "tokens": self.used_tokens, "seconds": round(self.used_seconds, 1)}
+        money = {"dollars": round(self.used_dollars, 4)} if self.used_dollars else {}
+        return {"steps": self.used_steps, "tokens": self.used_tokens, "seconds": round(self.used_seconds, 1)} | money
 
 
 class Journal:

@@ -54,7 +54,7 @@ def solve_issue(ns: argparse.Namespace) -> int:
             Box(image, ns.timeout),
             LLM(timeout=1200),
             folder,
-            Budget(ns.steps, ns.tokens, ns.minutes * 60),
+            Budget(ns.steps, ns.tokens, ns.minutes * 60, ns.useless, ns.dollars, *ns.price),
             suite="related" if ns.related else "all",
             suite_timeout=ns.suite_timeout,
             log=lambda text: print(text, file=sys.stderr, flush=True),
@@ -92,6 +92,11 @@ def main(argv: list[str]) -> int:
     issue.add_argument("--steps", type=int, default=24)
     issue.add_argument("--tokens", type=int, default=120_000)
     issue.add_argument("--minutes", type=float, default=40)
+    issue.add_argument("--useless", type=int, default=10, help="stop after this many useless answers in a row (10)")
+    issue.add_argument("--dollars", type=float, default=0, help="the most to spend. It needs --price")
+    issue.add_argument(
+        "--price", type=float, nargs=2, default=(0, 0), metavar=("IN", "OUT"), help="dollars per million tokens"
+    )
     issue.add_argument("--timeout", type=float, default=120, help="seconds for the new test (120)")
     issue.add_argument("--suite-timeout", type=float, default=900, help="seconds for the whole suite (900)")
     issue.add_argument("--related", action="store_true", help="only run the test files close to the change")
@@ -99,6 +104,8 @@ def main(argv: list[str]) -> int:
     for name, text in (("log", "every decision of a run"), ("pr", "review a pull request and open it")):
         commands.add_parser(name, help=text).add_argument("run", type=Path)
     ns = parser.parse_args(argv)
+    if ns.command == "issue" and ns.dollars and not any(ns.price):
+        parser.error("--dollars needs --price, with what your provider charges")
     try:
         if ns.command == "issue":
             return solve_issue(ns)

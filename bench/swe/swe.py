@@ -208,7 +208,7 @@ def one(row: dict, model: str, out: Path) -> list[dict]:
                 if arm == "baseline":
                     result, answer = baseline.solve(issue, work, LLM(model, timeout=1800))
                 else:
-                    budget = Budget(steps=20, tokens=80_000, seconds=80 * 60)
+                    budget = Budget(steps=20, tokens=80_000, seconds=80 * 60, useless=20)
                     runs = out / "runs" / model.replace(":", "-") / row["instance_id"]
                     agent = Agent(issue, work, box, LLM(model, timeout=1800), runs, budget, "related", 600, print)
                     result, answer = agent.solve(), ""
