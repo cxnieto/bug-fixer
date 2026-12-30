@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
@@ -44,6 +45,7 @@ class LLM:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 data = json.load(response)
             text, usage = data["choices"][0]["message"]["content"] or "", data.get("usage") or {}
+            text = re.sub(r"^.*</think>\s*", "", text, flags=re.DOTALL)  # code it only considered is not the answer
         except (urllib.error.URLError, TimeoutError, KeyError, IndexError, ValueError) as e:
             raise LLMError(
                 f"{self.model} did not answer at {self.base_url}. Is Ollama open, and is the model downloaded? ({e})"

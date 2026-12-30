@@ -1,3 +1,5 @@
+import io
+import json
 import os
 import re
 import shutil
@@ -10,6 +12,7 @@ import pytest
 from bug_fixer import Fixer
 from bug_fixer.cli import main as cli
 from bug_fixer.fixer import write
+from bug_fixer.llm import LLM
 from bug_fixer.locate import is_test, places
 from bug_fixer.patch import Rejected, apply, diff, parse, understand
 from bug_fixer.sandbox import Run, Sandbox, SandboxError, _without_network, new_folder
@@ -386,3 +389,24 @@ def test_docker(make):
     with Sandbox(make({"test_box.py": code}), docker=image) as box:
         run = box.run(["test_box.py"])
     assert run.passed == {"test_box.py::test_box"}, run
+
+
+@pytest.mark.parametrize(
+    ("code", "wanted"),
+    [
+        ("(a + b) * c", "(a + b) / c"),
+        ("(a) < (b)", "(a) <= (b)"),
+        ("a not in (b)", "a in (b)"),
+        ("a+b", "a - b"),
+        ("(a\n        + b)", "(a\n        - b)"),
+    ],
+)
+def test_edits_change_the_operator_beside_parentheses(code, wanted):
+    found = [e.text for e in edits("a.py", f"def f(a, b, c):\n    return {code}\n", {2})]
+    assert f"def f(a, b, c):\n    return {wanted}\n" in found
+
+
+def test_code_that_a_model_only_considered_is_not_its_answer(monkeypatch):
+    reply = {"choices": [{"message": {"content": "<think>```python\nwrong\n```</think>\nright"}}]}
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: io.BytesIO(json.dumps(reply).encode()))
+    assert LLM("m", "http://x")([]) == "right"

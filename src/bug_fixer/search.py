@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import itertools
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
@@ -102,15 +103,11 @@ def _names_by_line(tree: ast.AST) -> dict[int, list[str]]:
 def _changes(node: ast.AST, source: _Source, names: dict[int, list[str]]) -> Iterator[tuple[int, int, str]]:
     match node:
         case ast.Compare(left=left, ops=[op], comparators=[right]):
-            start, end = source.span(left)[1], source.span(right)[0]
             for new in COMPARE.get(type(op), []):
-                if "(" not in source.data[start:end].decode() and ")" not in source.data[start:end].decode():
-                    yield start, end, f" {new} "
+                yield from _operator(source, left, right, new)
         case ast.BinOp(left=left, op=op, right=right):
-            start, end = source.span(left)[1], source.span(right)[0]
-            if source.data[start:end].decode().strip(" ") in "+-*/%//":
-                for new in BINARY.get(type(op), []):
-                    yield start, end, f" {new} "
+            for new in BINARY.get(type(op), []):
+                yield from _operator(source, left, right, new)
             yield *source.span(node), source.get(left)
         case ast.AugAssign(target=target, op=op, value=value):
             start, end = source.span(target)[1], source.span(value)[0]
@@ -162,6 +159,15 @@ def _changes(node: ast.AST, source: _Source, names: dict[int, list[str]]) -> Ite
             for other in names[node.lineno]:
                 if other != name:
                     yield *source.span(node), other
+
+
+def _operator(source: _Source, left: ast.AST, right: ast.AST, new: str) -> Iterator[tuple[int, int, str]]:
+    """What is between the two sides, which can also have the parentheses that close one and open the other."""
+    start, end = source.span(left)[1], source.span(right)[0]
+    if found := re.fullmatch(rb"([\s)]*)([^\s()#\\]+(?: +(?:in|not))?)([\s(]*)", source.data[start:end]):
+        a, b = start + found.start(2), start + found.end(2)
+        tight = source.data[start:end] == found[2]
+        yield a, b, f" {new} " if tight else new
 
 
 def candidates(places: list[Place], sources: dict[str, str]) -> Iterator[Edit]:
